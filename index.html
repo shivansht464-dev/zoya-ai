@@ -779,8 +779,8 @@
       async function tryLocalCommand(raw) {
         const lower = raw.toLowerCase().trim();
 
-        // SOS Security
-        if (lower === 'sos' || lower.includes('help me') || lower.includes('bachao') || lower.includes('emergency')) {
+        // SOS is activated only by an explicit command to avoid false alarms in ordinary conversation.
+        if (/^(sos|start sos|emergency alert)$/i.test(lower)) {
           triggerSos();
           return { handled: true, skipAdd: true };
         }
