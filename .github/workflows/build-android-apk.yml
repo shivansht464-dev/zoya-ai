@@ -33,6 +33,8 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Prepare versioned APK asset
+        run: cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/Zoya-AI-${GITHUB_RUN_NUMBER}.apk"
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
@@ -40,8 +42,9 @@ jobs:
           name: Zoya AI - Latest APK (Debug)
           body: |
             Automatically built debug APK from the zoya-agent-improvements branch.
+            The newest APK is the asset with the highest build number in its filename.
             This is a debug-signed test build, not a Play Store release.
             Google Play Protect may still recommend scanning because this app is sideloaded and not distributed through Play.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          overwrite_files: true
+          files: app/build/outputs/apk/debug/Zoya-AI-${{ github.run_number }}.apk
+          overwrite_files: false
           make_latest: true
