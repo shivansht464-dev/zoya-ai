@@ -731,8 +731,8 @@
       }
 
       function evaluateArithmeticExpression(source) {
-        const compact = source.replace(/\\s+/g, '');
-        const tokens = compact.match(/\\d+(?:\\.\\d+)?|[()+\\-*/]/g) || [];
+        const compact = source.replace(/\s+/g, '');
+        const tokens = compact.match(/\d+(?:\.\d+)?|[()+\-*\/]/g) || [];
         if (!tokens.length || tokens.join('') !== compact) throw new Error('Invalid expression');
         let index = 0;
 
@@ -743,7 +743,7 @@
             if (tokens[index++] !== ')') throw new Error('Missing closing parenthesis');
             return value;
           }
-          if (!token || !/^\\d+(?:\\.\\d+)?$/.test(token)) throw new Error('Expected a number');
+          if (!token || !/^\d+(?:\.\d+)?$/.test(token)) throw new Error('Expected a number');
           return Number(token);
         }
         function unary() {
