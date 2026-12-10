@@ -709,7 +709,7 @@
           return;
         }
         try {
-          window.speechSynthesis.cancel();
+          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
           const clean = text
             .replace(/\[ACTION:[^\]]+\]/gi, '')
             .replace(/\[EMOTION:[^\]]+\]/gi, '')
@@ -776,6 +776,7 @@
           }, 75);
         } catch (e) {
           setOrbState('IDLE');
+          showToast('Voice playback start nahi ho payi. Android TTS settings check karein.');
         }
       }
 
@@ -1097,7 +1098,7 @@ Optionally append ONE tag at the end if needed:
         const recentHistory = chatHistory.slice(-8);
 
         if (settings.provider === 'GEMINI') {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
           const contents = recentHistory.map(m => ({
             role: m.isUser ? 'user' : 'model',
             parts: [{ text: m.text }]
@@ -1113,7 +1114,11 @@ Optionally append ONE tag at the end if needed:
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(requestBody)
           });
-          if (!res.ok) throw new Error(`Gemini API ${res.status}`);
+          if (!res.ok) {
+            let detail = '';
+            try { const errorData = await res.json(); detail = errorData.error?.message || ''; } catch (e) {}
+            throw new Error(`Gemini API ${res.status}${detail ? ': ' + detail : ''}`);
+          }
           const data = await res.json();
           const candidate = data.candidates?.[0];
           const answer = candidate?.content?.parts?.map(part => part.text || '').join('').trim() || 'No response.';
@@ -1316,7 +1321,11 @@ Optionally append ONE tag at the end if needed:
           rememberChat(false, cleanReply);
           speakText(cleanReply);
         } catch (err) {
-          addMessage(`AI connect nahi ho paya (${err.message}). API key check karein.`, false, 'API Error');
+          const detail = String(err && err.message ? err.message : 'Unknown connection error');
+          const errorReply = `Zoya ka AI connection nahi ho paya (${detail}). Internet aur Gemini API settings check karein.`;
+          addMessage(errorReply, false, 'API Error');
+          rememberChat(false, errorReply);
+          speakText('Zoya ka AI connection nahi ho paya. Internet aur API settings check karein.');
           setOrbState('IDLE');
         }
       }
