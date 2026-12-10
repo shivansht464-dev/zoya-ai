@@ -15,6 +15,21 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+      - name: Validate web and Android JavaScript
+        run: |
+          cmp index.html app/src/main/assets/index.html
+          python3 - <<'PY'
+          import pathlib, re
+          source = pathlib.Path("index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script\\b[^>]*>(.*?)</script\\s*>", source, flags=re.I | re.S)
+          inline = [script for script in scripts if script.strip()]
+          if not inline:
+              raise SystemExit("No inline JavaScript found")
+          for index, script in enumerate(inline):
+              pathlib.Path(f"/tmp/zoya-inline-{index}.js").write_text(script, encoding="utf-8")
+          print(f"Extracted {len(inline)} inline JavaScript block(s)")
+          PY
+          for script in /tmp/zoya-inline-*.js; do node --check "$script"; done
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
