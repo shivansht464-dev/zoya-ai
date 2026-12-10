@@ -1009,6 +1009,21 @@ Optionally append ONE tag at the end if needed:
           setOrbState('IDLE');
           return;
         }
+        // Prefer Android's native recognizer inside the APK: WebView's SpeechRecognition
+        // support differs across Android versions and installed WebView providers.
+        if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.startListening === 'function') {
+          window.onZoyaNativeSpeechResult = (transcript) => {
+            setOrbState('IDLE');
+            if (transcript) handleCommand(transcript);
+          };
+          window.onZoyaNativeSpeechError = (message) => {
+            setOrbState('IDLE');
+            showToast(message || 'Voice input unavailable. Type your command instead.');
+          };
+          setOrbState('LISTENING');
+          window.ZoyaNativeVoice.startListening(settings.languageCode || 'hi-IN');
+          return;
+        }
         const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SpeechRec) {
           showToast('Voice Recognition browser mein supported nahi hai. Neeche type karein.');
