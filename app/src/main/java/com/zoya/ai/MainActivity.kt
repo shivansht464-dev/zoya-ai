@@ -1,20 +1,18 @@
 package com.zoya.ai
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.ComponentActivity
-import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 
-class MainActivity : ComponentActivity() {
+class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var assetLoader: WebViewAssetLoader
     private var pendingWebPermission: PermissionRequest? = null
@@ -45,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
+                if (uri.host == "appassets.androidplatform.net") return false
                 val scheme = uri.scheme?.lowercase()
                 if (scheme == "https" || scheme == "http" || scheme == "tel" ||
                     scheme == "mailto" || scheme == "sms" || scheme == "whatsapp") {
@@ -55,7 +54,7 @@ class MainActivity : ComponentActivity() {
                         true
                     }
                 }
-                return scheme != "https" && scheme != "http"
+                return true
             }
         }
 
@@ -63,9 +62,8 @@ class MainActivity : ComponentActivity() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
                     val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-                    if (wantsAudio && ContextCompat.checkSelfPermission(
-                            this@MainActivity, Manifest.permission.RECORD_AUDIO
-                        ) != PackageManager.PERMISSION_GRANTED) {
+                    if (wantsAudio && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
                         pendingWebPermission = request
                         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), audioPermissionRequest)
                     } else if (wantsAudio) {
@@ -101,6 +99,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (::webView.isInitialized && webView.canGoBack()) webView.goBack()
         else super.onBackPressed()
