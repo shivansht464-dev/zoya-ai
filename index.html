@@ -244,6 +244,7 @@
             <option value="natural">Natural / default device voice</option>
           </select>
           <p class="text-[11px] text-slate-400 mt-1">Actual voice options depend on Android Text-to-Speech and installed Hindi voice data.</p>
+          <button id="testVoiceBtn" type="button" class="mt-2 px-3 py-2 rounded-lg bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Test Zoya Voice</button>
         </div>
         <div class="flex items-center justify-between pt-1">
           <div>
@@ -1568,6 +1569,11 @@ Optionally append ONE tag at the end if needed:
         } else {
           document.getElementById('pinErrorMsg').classList.remove('hidden');
         }
+      });
+
+      document.getElementById('testVoiceBtn').addEventListener('click', () => {
+        unlockSpeech();
+        speakText('Namaste! Main Zoya hoon. Kya main aapki madad kar sakti hoon?', true);
       });
 
       document.getElementById('saveSettingsBtn').addEventListener('click', () => {
