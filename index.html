@@ -930,6 +930,7 @@ Optionally append ONE tag at the end if needed:
         setOrbState('THINKING');
 
         // Agent mode: plan and verify multi-step tasks; never auto-execute consequential actions.
+        const lower = text.toLowerCase();
         const wantsAgent = /^(agent|agent mode|zoya agent|plan this|agent:)/i.test(text) ||
           /\b(agent ki tarah|agent mode mein|step by step plan|khud plan banao)\b/i.test(lower);
         if (wantsAgent) {
@@ -956,7 +957,6 @@ Optionally append ONE tag at the end if needed:
         }
 
         // 1. Custom Routines
-        const lower = text.toLowerCase();
         const routine = routines.find(r => lower === r.triggerPhrase.toLowerCase() || lower.includes(r.triggerPhrase.toLowerCase()));
         if (routine) {
           for (const act of routine.actions) {
