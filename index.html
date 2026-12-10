@@ -193,7 +193,8 @@
       <!-- App PIN Lock -->
       <div class="bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4 space-y-2.5">
         <h3 class="text-sm font-bold text-white">App Privacy PIN Lock</h3>
-        <p class="text-xs text-slate-400">Zoya open karne ke liye 4-digit PIN set karein (khali chhodne par lock hat jayega).</p>
+        <p class="text-xs text-slate-400">Zoya open karne ke liye 4–6 digit PIN set karein (khali chhodne par lock hat jayega).</p>
+        <p class="text-[11px] text-amber-300/90">Yeh browser-level deterrent hai, strong device security nahi. PIN local storage mein rakha jata hai; sensitive data ke liye is par bharosa na karein.</p>
         <div class="flex gap-2">
           <input id="setPinInput" type="password" inputmode="numeric" maxlength="6" placeholder="4-digit PIN (e.g. 1234)" class="flex-1 bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
           <button id="savePinBtn" type="button" class="px-3.5 py-2 rounded-xl bg-cyan-400 text-[#00141A] text-xs font-bold">Set PIN</button>
@@ -226,6 +227,7 @@
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1" for="setApiKey">API Key (Advance AI Brain)</label>
+          <p class="text-[11px] text-amber-300/90 mb-1">Note: API key is stored in this browser's local storage. Do not use this on a shared device; production apps should keep provider keys on a secure server.</p>
           <input id="setApiKey" type="password" placeholder="Paste Gemini or OpenAI API key..." class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none" />
         </div>
         <div>
@@ -681,13 +683,24 @@
       }
 
       function analyzeUrlSafety(urlStr) {
-        const u = urlStr.trim();
         const issues = [];
-        if (u.startsWith('http://')) issues.push('HTTPS nahi hai (unencrypted)');
-        if (/https?:\/\/\d{1,3}(\.\d{1,3}){3}/.test(u)) issues.push('Direct IP address link (risky)');
-        if (u.includes('@')) issues.push('URL mein "@" redirect trick hai');
-        if (/\.(tk|ml|ga|cf|gq|xyz|top)(\/|$)/i.test(u)) issues.push('High-risk domain extension');
-        if ((u.match(/\./g) || []).length >= 4) issues.push('Bahut zyada subdomains (phishing pattern)');
+        let parsed;
+        try {
+          parsed = new URL(urlStr.trim());
+        } catch (e) {
+          return ['Valid URL nahi hai. Pura link https:// ke saath daalein.'];
+        }
+        if (!['http:', 'https:'].includes(parsed.protocol)) {
+          return ['Sirf http:// ya https:// web links scan kiye ja sakte hain.'];
+        }
+        if (parsed.protocol === 'http:') issues.push('HTTPS nahi hai (connection encrypted nahi hai)');
+        if (parsed.username || parsed.password || urlStr.includes('@')) issues.push('URL mein login/redirect jaisa "@" pattern hai');
+        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(parsed.hostname)) issues.push('Direct IP address link hai');
+        if (/\.(tk|ml|ga|cf|gq|xyz|top)$/i.test(parsed.hostname)) issues.push('Domain extension ko extra verify karein');
+        if (parsed.hostname.split('.').length >= 5) issues.push('Bahut zyada subdomains hain');
+        if (parsed.hostname.startsWith('xn--') || parsed.hostname.split('.').some(part => part.startsWith('xn--'))) {
+          issues.push('Internationalized domain name hai; spelling dhyan se verify karein');
+        }
         return issues;
       }
 
@@ -1184,9 +1197,15 @@ Optionally append ONE tag at the end if needed:
       });
 
       document.getElementById('savePinBtn').addEventListener('click', () => {
-        savedPin = document.getElementById('setPinInput').value.trim();
+        const nextPin = document.getElementById('setPinInput').value.trim();
+        if (nextPin && !/^\\d{4,6}$/.test(nextPin)) {
+          showToast('PIN 4 se 6 digits ka hona chahiye.');
+          return;
+        }
+        savedPin = nextPin;
         safeWrite(STORAGE_PIN, savedPin);
-        showToast(savedPin ? 'Security PIN set ho gaya!' : 'PIN lock hata diya gaya.');
+        document.getElementById('setPinInput').value = '';
+        showToast(savedPin ? 'Security PIN set ho gaya.' : 'PIN lock hata diya gaya.');
       });
 
       document.getElementById('pinUnlockBtn').addEventListener('click', () => {
