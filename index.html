@@ -168,7 +168,7 @@
         <div class="flex items-center justify-between">
           <div>
             <h3 class="text-sm font-bold text-rose-200">Emergency SOS Mode</h3>
-            <p class="text-xs text-rose-300/80">Siren bajayein aur emergency helplines par turant call karein.</p>
+            <p class="text-xs text-rose-300/80">Siren bajayein aur emergency call buttons dikhayein. Zoya khud call nahi lagati.</p>
           </div>
           <button id="triggerSosBtn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg">SOS ALERT</button>
         </div>
@@ -308,6 +308,7 @@
       const STORAGE_ROUTINES = 'zoya_web_routines_v2';
       const STORAGE_CONTACTS = 'zoya_web_contacts_v2';
       const STORAGE_PIN = 'zoya_web_pin_v2';
+      const STORAGE_CHAT = 'zoya_web_chat_v1';
 
       const defaultSettings = {
         assistantName: 'Zoya',
@@ -359,7 +360,15 @@
       let routines = safeRead(STORAGE_ROUTINES, defaultRoutines);
       let contacts = safeRead(STORAGE_CONTACTS, defaultContacts);
       let savedPin = safeRead(STORAGE_PIN, '');
-      let chatHistory = []; // Advance AI Brain memory
+      let chatHistory = safeRead(STORAGE_CHAT, []);
+      if (!Array.isArray(chatHistory)) chatHistory = [];
+      chatHistory = chatHistory.filter(m => m && typeof m.text === 'string' && typeof m.isUser === 'boolean').slice(-50);
+
+      function rememberChat(isUser, text) {
+        chatHistory.push({ isUser: Boolean(isUser), text: String(text || '') });
+        if (chatHistory.length > 50) chatHistory = chatHistory.slice(-50);
+        safeWrite(STORAGE_CHAT, chatHistory);
+      }
       let state = 'IDLE'; // IDLE, LISTENING, THINKING, SPEAKING
       let zoyaMood = 'Cheerful';
       let recognition = null;
@@ -901,7 +910,7 @@ Optionally append ONE tag at the end if needed:
         const text = rawText.trim();
         if (!text) return;
         addMessage(text, true);
-        chatHistory.push({ isUser: true, text });
+        rememberChat(true, text);
         setOrbState('THINKING');
 
         // 1. Custom Routines
@@ -912,7 +921,7 @@ Optionally append ONE tag at the end if needed:
             await tryLocalCommand(act);
           }
           addMessage(routine.spokenResponse, false, `Routine: ${routine.title}`);
-          chatHistory.push({ isUser: false, text: routine.spokenResponse });
+          rememberChat(false, routine.spokenResponse);
           speakText(routine.spokenResponse);
           return;
         }
@@ -922,7 +931,7 @@ Optionally append ONE tag at the end if needed:
         if (local.handled) {
           if (!local.skipAdd) {
             addMessage(local.reply, false, local.badge, local.linkUrl, local.linkLabel);
-            chatHistory.push({ isUser: false, text: local.reply });
+            rememberChat(false, local.reply);
             speakText(local.reply);
           }
           return;
@@ -968,7 +977,7 @@ Optionally append ONE tag at the end if needed:
 
           const cleanReply = aiRaw.replace(/\[ACTION:[^\]]+\]/gi, '').replace(/\[EMOTION:[^\]]+\]/gi, '').trim();
           addMessage(cleanReply, false, settings.provider === 'GEMINI' ? 'Zoya Brain (Gemini)' : 'Zoya Brain (OpenAI)', linkUrl, linkLabel);
-          chatHistory.push({ isUser: false, text: cleanReply });
+          rememberChat(false, cleanReply);
           speakText(cleanReply);
         } catch (err) {
           addMessage(`AI connect nahi ho paya (${err.message}). API key check karein.`, false, 'API Error');
@@ -1018,64 +1027,95 @@ Optionally append ONE tag at the end if needed:
 
       function renderContacts() {
         const el = document.getElementById('contactsList');
-        el.innerHTML = '';
+        el.replaceChildren();
         contacts.forEach(c => {
           const card = document.createElement('div');
           card.className = 'bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-3.5 flex items-center justify-between gap-2';
-          card.innerHTML = `
-            <div class="min-w-0">
-              <p class="text-sm font-bold text-white truncate">${c.name} ${c.isEmergency ? '<span class="text-[10px] text-rose-400 font-semibold ml-1">SOS</span>' : ''}</p>
-              <p class="text-xs text-slate-400">${c.phone}</p>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <a href="tel:${c.phone}" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-semibold">Call</a>
-              <a href="https://wa.me/${c.phone.replace(/[^0-9]/g, '')}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300 text-xs font-semibold">WA</a>
-              <button type="button" data-del-c="${c.id}" class="px-2 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 text-xs">Del</button>
-            </div>
-          `;
-          el.appendChild(card);
-        });
-        el.querySelectorAll('[data-del-c]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const id = btn.getAttribute('data-del-c');
-            contacts = contacts.filter(x => x.id !== id);
+          const details = document.createElement('div');
+          details.className = 'min-w-0';
+          const name = document.createElement('p');
+          name.className = 'text-sm font-bold text-white truncate';
+          name.textContent = String(c.name || 'Unnamed contact');
+          if (c.isEmergency) {
+            const tag = document.createElement('span');
+            tag.className = 'text-[10px] text-rose-400 font-semibold ml-1';
+            tag.textContent = 'SOS';
+            name.appendChild(tag);
+          }
+          const phone = document.createElement('p');
+          phone.className = 'text-xs text-slate-400';
+          phone.textContent = String(c.phone || '');
+          details.append(name, phone);
+          const actions = document.createElement('div');
+          actions.className = 'flex items-center gap-1.5 shrink-0';
+          const digits = String(c.phone || '').replace(/[^0-9]/g, '');
+          if (digits) {
+            const call = document.createElement('a');
+            call.href = 'tel:' + digits;
+            call.className = 'px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-semibold';
+            call.textContent = 'Call';
+            const wa = document.createElement('a');
+            wa.href = 'https://wa.me/' + digits;
+            wa.target = '_blank';
+            wa.rel = 'noopener noreferrer';
+            wa.className = 'px-2.5 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300 text-xs font-semibold';
+            wa.textContent = 'WA';
+            actions.append(call, wa);
+          }
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'px-2 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 text-xs';
+          del.textContent = 'Del';
+          del.addEventListener('click', () => {
+            contacts = contacts.filter(x => x.id !== c.id);
             safeWrite(STORAGE_CONTACTS, contacts);
             renderContacts();
           });
+          actions.appendChild(del);
+          card.append(details, actions);
+          el.appendChild(card);
         });
       }
 
       function renderRoutines() {
         const container = document.getElementById('routinesList');
-        container.innerHTML = '';
+        container.replaceChildren();
         routines.forEach(r => {
           const card = document.createElement('div');
           card.className = 'bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-3.5 flex items-center justify-between gap-3';
-          card.innerHTML = `
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-bold text-white truncate">${r.title}</p>
-              <p class="text-xs text-cyan-300 mt-0.5">Trigger: "${r.triggerPhrase}"</p>
-              <p class="text-xs text-slate-400 mt-1 truncate">Actions: ${r.actions.join(' → ')}</p>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" data-run="${r.id}" class="px-3 py-1.5 rounded-lg bg-cyan-400/20 text-cyan-300 text-xs font-semibold">Run</button>
-              <button type="button" data-del="${r.id}" class="px-2.5 py-1.5 rounded-lg bg-red-500/15 text-red-300 text-xs">Del</button>
-            </div>
-          `;
-          container.appendChild(card);
-        });
-        container.querySelectorAll('[data-run]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const found = routines.find(x => x.id === btn.getAttribute('data-run'));
-            if (found) { switchTab('hud'); handleCommand(found.triggerPhrase); }
+          const details = document.createElement('div');
+          details.className = 'min-w-0 flex-1';
+          const title = document.createElement('p');
+          title.className = 'text-sm font-bold text-white truncate';
+          title.textContent = String(r.title || 'Untitled routine');
+          const trigger = document.createElement('p');
+          trigger.className = 'text-xs text-cyan-300 mt-0.5';
+          trigger.textContent = 'Trigger: "' + String(r.triggerPhrase || '') + '"';
+          const actionsText = document.createElement('p');
+          actionsText.className = 'text-xs text-slate-400 mt-1 truncate';
+          actionsText.textContent = 'Actions: ' + (Array.isArray(r.actions) ? r.actions.map(String).join(' → ') : '');
+          details.append(title, trigger, actionsText);
+          const controls = document.createElement('div');
+          controls.className = 'flex items-center gap-1.5 shrink-0';
+          const run = document.createElement('button');
+          run.type = 'button';
+          run.className = 'px-3 py-1.5 rounded-lg bg-cyan-400/20 text-cyan-300 text-xs font-semibold';
+          run.textContent = 'Run';
+          run.addEventListener('click', () => {
+            if (r.triggerPhrase) { switchTab('hud'); handleCommand(String(r.triggerPhrase)); }
           });
-        });
-        container.querySelectorAll('[data-del]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            routines = routines.filter(x => x.id !== btn.getAttribute('data-del'));
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'px-2.5 py-1.5 rounded-lg bg-red-500/15 text-red-300 text-xs';
+          del.textContent = 'Del';
+          del.addEventListener('click', () => {
+            routines = routines.filter(x => x.id !== r.id);
             safeWrite(STORAGE_ROUTINES, routines);
             renderRoutines();
           });
+          controls.append(run, del);
+          card.append(details, controls);
+          container.appendChild(card);
         });
       }
 
@@ -1136,7 +1176,7 @@ Optionally append ONE tag at the end if needed:
         resEl.classList.remove('hidden');
         if (issues.length === 0) {
           resEl.className = 'text-xs rounded-xl p-2.5 bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
-          resEl.textContent = 'Safe lag raha hai: HTTPS valid aur koi suspicious pattern nahi mila.';
+          resEl.textContent = 'Koi obvious warning nahi mili. Yeh scan safety ki guarantee nahi hai; unknown links na kholein.';
         } else {
           resEl.className = 'text-xs rounded-xl p-2.5 bg-rose-500/15 text-rose-300 border border-rose-500/30';
           resEl.textContent = `Risky Link Alert: ${issues.join(', ')}`;
@@ -1175,7 +1215,8 @@ Optionally append ONE tag at the end if needed:
 
       document.getElementById('clearChatBtn').addEventListener('click', () => {
         chatHistory = [];
-        chatFeed.innerHTML = '';
+        safeWrite(STORAGE_CHAT, chatHistory);
+        chatFeed.replaceChildren();
         addMessage(`Memory cleared! Main ${settings.assistantName} hoon — dubara shuru karein.`, false, 'System');
         showToast('Chat memory cleared.');
       });
@@ -1221,6 +1262,7 @@ Optionally append ONE tag at the end if needed:
       syncSettingsUI();
       renderContacts();
       renderRoutines();
+      chatHistory.forEach(m => addMessage(m.text, m.isUser));
       addMessage(
         `Namaste ${settings.userName}! Main ${settings.assistantName} hoon — aapki friendly personal AI, Smart Calling, Internet Search aur Security Assistant ke saath. Boliye aaj kya madad karun?`,
         false,
