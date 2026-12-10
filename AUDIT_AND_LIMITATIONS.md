@@ -43,3 +43,11 @@ This note describes what has been changed on the `zoya-agent-improvements` branc
 - It cannot operate other apps or perform external actions unless a future, explicitly permissioned native integration is added.
 - Agent planning requires a configured provider API key and internet access.
 - Plans are model-generated and should be checked; no claim of completion is made until independently verified.
+
+
+## Recent reliability and safety fixes
+- Agent command detection now initializes the normalized command text before evaluating agent-mode phrases.
+- Calculator expressions are evaluated by a restricted arithmetic parser; dynamic JavaScript execution has been removed.
+- AI-generated SOS tags are ignored rather than triggering the local SOS alarm. SOS remains available only through an explicit local user command.
+- The Android APK release workflow now uploads a uniquely named APK per build instead of deleting/replacing a shared asset.
+- CI checks that the web and Android HTML assets match and runs Node syntax validation on embedded JavaScript.
