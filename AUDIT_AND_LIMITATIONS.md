@@ -27,3 +27,19 @@ This note describes what has been changed on the `zoya-agent-improvements` branc
 - Source changes were committed to this feature branch.
 - No browser automation, live API calls, Android installation, or physical-device testing has been performed in this environment.
 - Before merging, test chat persistence, malicious-looking contact/routine names, invalid URLs, offline reload, PIN behavior, voice recognition permissions, and provider API errors in a real browser.
+
+
+# Zoya Autonomous Agent Engine — v1
+
+## Included
+- Explicit agent mode is activated with commands such as "Agent: plan my project" or "Agent mode".
+- Uses the configured Gemini/OpenAI provider to produce a structured multi-step plan.
+- Agent instructions require honesty about tool access, task status, and verification.
+- Planning mode does not interpret model-generated action tags or automatically run calls, messages, SOS, payments, purchases, or other consequential actions.
+- Existing normal chat and local command paths remain separate.
+
+## Boundaries
+- This is a planning/orchestration foundation, not a fully autonomous background agent.
+- It cannot operate other apps or perform external actions unless a future, explicitly permissioned native integration is added.
+- Agent planning requires a configured provider API key and internet access.
+- Plans are model-generated and should be checked; no claim of completion is made until independently verified.
