@@ -730,6 +730,52 @@
         };
       }
 
+      function evaluateArithmeticExpression(source) {
+        const compact = source.replace(/\\s+/g, '');
+        const tokens = compact.match(/\\d+(?:\\.\\d+)?|[()+\\-*/]/g) || [];
+        if (!tokens.length || tokens.join('') !== compact) throw new Error('Invalid expression');
+        let index = 0;
+
+        function primary() {
+          const token = tokens[index++];
+          if (token === '(') {
+            const value = expression();
+            if (tokens[index++] !== ')') throw new Error('Missing closing parenthesis');
+            return value;
+          }
+          if (!token || !/^\\d+(?:\\.\\d+)?$/.test(token)) throw new Error('Expected a number');
+          return Number(token);
+        }
+        function unary() {
+          if (tokens[index] === '+') { index++; return unary(); }
+          if (tokens[index] === '-') { index++; return -unary(); }
+          return primary();
+        }
+        function term() {
+          let value = unary();
+          while (tokens[index] === '*' || tokens[index] === '/') {
+            const op = tokens[index++];
+            const right = unary();
+            if (op === '/' && right === 0) throw new Error('Division by zero');
+            value = op === '*' ? value * right : value / right;
+          }
+          return value;
+        }
+        function expression() {
+          let value = term();
+          while (tokens[index] === '+' || tokens[index] === '-') {
+            const op = tokens[index++];
+            const right = term();
+            value = op === '+' ? value + right : value - right;
+          }
+          return value;
+        }
+
+        const result = expression();
+        if (index !== tokens.length || !Number.isFinite(result)) throw new Error('Invalid result');
+        return Number(result.toFixed(10));
+      }
+
       async function tryLocalCommand(raw) {
         const lower = raw.toLowerCase().trim();
 
@@ -853,7 +899,7 @@
 
         if (/^[0-9+\-*/().\s]+$/.test(lower) && /[+\-*/]/.test(lower)) {
           try {
-            const ans = Function(`"use strict"; return (${lower})`)();
+            const ans = evaluateArithmeticExpression(lower);
             return { handled: true, reply: `Iska jawab hai ${ans}.`, badge: 'Calculator' };
           } catch (e) {}
         }
@@ -999,7 +1045,7 @@ Optionally append ONE tag at the end if needed:
           if (actMatch) {
             const parts = actMatch[1].split('|');
             const actType = (parts[0] || '').toUpperCase();
-            if (actType === 'SOS') triggerSos();
+            // AI-generated SOS tags are never executed automatically.
             if (actType === 'TIMER') startTimer(parseInt(parts[1], 10) || 60);
             if (actType === 'SEARCH') {
               const q = parts[1] || text;
