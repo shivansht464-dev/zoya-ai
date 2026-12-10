@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.webkit.JavascriptInterface
 import org.json.JSONObject
 import android.content.pm.PackageManager
@@ -15,6 +17,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
+import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -22,6 +25,18 @@ class MainActivity : Activity() {
     private var pendingWebPermission: PermissionRequest? = null
     private val audioPermissionRequest = 4102
     private val nativeSpeechRequest = 4103
+    private var textToSpeech: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSpeech: SpeechRequest? = null
+    private var lastUtteranceId: String? = null
+
+    private data class SpeechRequest(
+        val text: String,
+        val language: String,
+        val voiceStyle: String,
+        val pitch: Float,
+        val rate: Float
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,7 +101,93 @@ class MainActivity : Activity() {
             }
         }
 
+        initTextToSpeech()
         webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+    }
+
+    private fun initTextToSpeech() {
+        textToSpeech = TextToSpeech(this) { status ->
+            runOnUiThread {
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsReady = true
+                    textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            runOnUiThread {
+                                if (::webView.isInitialized) webView.evaluateJavascript(
+                                    "window.onZoyaNativeTtsStart && window.onZoyaNativeTtsStart()", null
+                                )
+                            }
+                        }
+                        override fun onDone(utteranceId: String?) {
+                            runOnUiThread {
+                                if (utteranceId != null && utteranceId == lastUtteranceId && ::webView.isInitialized) {
+                                    webView.evaluateJavascript("window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()", null)
+                                }
+                            }
+                        }
+                        @Deprecated("Deprecated in Android API")
+                        override fun onError(utteranceId: String?) = reportTtsError("Android speech engine error")
+                        override fun onError(utteranceId: String?, errorCode: Int) =
+                            reportTtsError("Android speech engine error ($errorCode)")
+                    })
+                    pendingSpeech?.let { request ->
+                        pendingSpeech = null
+                        speakNow(request)
+                    }
+                } else {
+                    reportTtsError("Android Text-to-Speech engine unavailable. Install Hindi voice data in system TTS settings.")
+                }
+            }
+        }
+    }
+
+    private fun reportTtsError(message: String) {
+        runOnUiThread {
+            if (::webView.isInitialized) {
+                val quoted = JSONObject.quote(message)
+                webView.evaluateJavascript("window.onZoyaNativeTtsError && window.onZoyaNativeTtsError($quoted)", null)
+            }
+        }
+    }
+
+    private fun speakNow(request: SpeechRequest) {
+        val engine = textToSpeech
+        if (!ttsReady || engine == null) {
+            pendingSpeech = request
+            return
+        }
+        try {
+            val locale = Locale.forLanguageTag(request.language)
+            val languageResult = engine.setLanguage(locale)
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
+                languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                reportTtsError("Selected language voice data is not installed. Install Hindi/English TTS voice data.")
+                return
+            }
+            val voices = engine.voices.orEmpty().filter {
+                it.locale.language.equals(locale.language, ignoreCase = true)
+            }
+            val chosen = if (request.voiceStyle == "feminine") {
+                voices.firstOrNull {
+                    val name = it.name.lowercase(Locale.ROOT)
+                    name.contains("female") || name.contains("fem") || name.contains("woman") ||
+                        name.contains("girl") || name.contains("hia") || name.contains("salli") ||
+                        name.contains("jenny") || name.contains("aria")
+                } ?: voices.firstOrNull()
+            } else {
+                voices.firstOrNull { it.locale.country == locale.country } ?: voices.firstOrNull()
+            }
+            if (chosen != null) engine.voice = chosen
+            engine.setPitch(request.pitch.coerceIn(0.5f, 2.0f))
+            engine.setSpeechRate(request.rate.coerceIn(0.5f, 2.0f))
+            val utteranceId = "zoya-${System.nanoTime()}"
+            lastUtteranceId = utteranceId
+            if (engine.speak(request.text, TextToSpeech.QUEUE_FLUSH, Bundle(), utteranceId) == TextToSpeech.ERROR) {
+                reportTtsError("Android could not start speaking this reply.")
+            }
+        } catch (_: Exception) {
+            reportTtsError("Android voice service could not speak this reply.")
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -114,6 +215,32 @@ class MainActivity : Activity() {
 
 
     private inner class NativeVoiceBridge {
+        @JavascriptInterface
+        fun speak(text: String?, language: String?, voiceStyle: String?, pitch: Float, rate: Float) {
+            val safeText = text?.take(3500)?.trim().orEmpty()
+            if (safeText.isBlank()) return
+            val request = SpeechRequest(
+                safeText,
+                language?.takeIf { it.isNotBlank() } ?: "hi-IN",
+                voiceStyle ?: "feminine",
+                pitch,
+                rate
+            )
+            runOnUiThread { speakNow(request) }
+        }
+
+        @JavascriptInterface
+        fun stopSpeaking() {
+            runOnUiThread {
+                pendingSpeech = null
+                lastUtteranceId = null
+                textToSpeech?.stop()
+                if (::webView.isInitialized) webView.evaluateJavascript(
+                    "window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()", null
+                )
+            }
+        }
+
         @JavascriptInterface
         fun startListening(language: String?) {
             runOnUiThread {
@@ -156,6 +283,9 @@ class MainActivity : Activity() {
             webView.stopLoading()
             webView.destroy()
         }
+        textToSpeech?.stop()
+        textToSpeech?.shutdown()
+        textToSpeech = null
         super.onDestroy()
     }
 }

@@ -237,6 +237,14 @@
             <option value="hi-IN">Shuddh Hindi (hi-IN)</option>
           </select>
         </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1" for="setVoiceStyle">Voice Style</label>
+          <select id="setVoiceStyle" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none">
+            <option value="feminine">Feminine-style (if device voice is available)</option>
+            <option value="natural">Natural / default device voice</option>
+          </select>
+          <p class="text-[11px] text-slate-400 mt-1">Actual voice options depend on Android Text-to-Speech and installed Hindi voice data.</p>
+        </div>
         <div class="flex items-center justify-between pt-1">
           <div>
             <p class="text-sm font-medium text-white">Speak Responses Aloud (TTS)</p>
@@ -317,7 +325,8 @@
         userName: 'Boss',
         provider: 'GEMINI',
         apiKey: '',
-        languageCode: 'en-IN',
+        languageCode: 'hi-IN',
+        voiceStyle: 'feminine',
         autoSpeak: true
       };
 
@@ -552,8 +561,13 @@
       function pickVoice(langCode) {
         if (!availableVoices.length) loadVoices();
         const pref = (langCode || 'en-IN').toLowerCase();
-        return availableVoices.find(v => v.lang.toLowerCase() === pref)
-          || availableVoices.find(v => v.lang.toLowerCase().startsWith('hi'))
+        const sameLanguage = availableVoices.filter(v => v.lang.toLowerCase().startsWith(pref.split('-')[0]));
+        const feminine = settings.voiceStyle === 'feminine'
+          ? sameLanguage.find(v => /female|fem|woman|girl|salli|jenny|aria|hia/i.test(v.name || ''))
+          : null;
+        return feminine
+          || availableVoices.find(v => v.lang.toLowerCase() === pref)
+          || sameLanguage[0]
           || availableVoices.find(v => v.lang.toLowerCase().startsWith('en-in'))
           || availableVoices.find(v => v.lang.toLowerCase().startsWith('en'))
           || availableVoices[0]
@@ -561,7 +575,8 @@
       }
 
       function speakText(text, forceSpeak) {
-        if ((!settings.autoSpeak && !forceSpeak) || !('speechSynthesis' in window)) {
+        const hasNativeTts = window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.speak === 'function';
+        if ((!settings.autoSpeak && !forceSpeak) || (!hasNativeTts && !('speechSynthesis' in window))) {
           setOrbState('IDLE');
           return;
         }
@@ -587,6 +602,28 @@
           }
           if (buf.trim()) merged.push(buf.trim());
 
+          if (hasNativeTts) {
+            window.onZoyaNativeTtsStart = () => setOrbState('SPEAKING');
+            window.onZoyaNativeTtsDone = () => setOrbState('IDLE');
+            window.onZoyaNativeTtsError = (message) => {
+              setOrbState('IDLE');
+              showToast(message || 'Android Text-to-Speech voice unavailable. Check system voice data.');
+            };
+            try {
+              window.ZoyaNativeVoice.speak(
+                merged.join(' '),
+                settings.languageCode || 'hi-IN',
+                settings.voiceStyle || 'feminine',
+                settings.voiceStyle === 'feminine' ? 1.14 : 1.0,
+                0.96
+              );
+            } catch (err) {
+              setOrbState('IDLE');
+              showToast('Android voice service start nahi ho payi.');
+            }
+            return;
+          }
+
           const voice = pickVoice(settings.languageCode);
           setTimeout(() => {
             try {
@@ -595,8 +632,8 @@
                 const utter = new SpeechSynthesisUtterance(part);
                 if (voice) utter.voice = voice;
                 utter.lang = voice ? voice.lang : (settings.languageCode || 'en-IN');
-                utter.rate = 1.02;
-                utter.pitch = 1.04;
+                utter.rate = settings.voiceStyle === 'feminine' ? 0.96 : 1.02;
+                utter.pitch = settings.voiceStyle === 'feminine' ? 1.14 : 1.0;
                 utter.volume = 1;
                 if (idx === 0) utter.onstart = () => setOrbState('SPEAKING');
                 if (idx === merged.length - 1) {
@@ -1089,6 +1126,7 @@ Optionally append ONE tag at the end if needed:
 
       function toggleVoice() {
         if (state === 'SPEAKING') {
+          if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.stopSpeaking === 'function') window.ZoyaNativeVoice.stopSpeaking();
           if ('speechSynthesis' in window) window.speechSynthesis.cancel();
           setOrbState('IDLE');
           return;
@@ -1242,6 +1280,7 @@ Optionally append ONE tag at the end if needed:
         document.getElementById('setProvider').value = settings.provider;
         document.getElementById('setApiKey').value = settings.apiKey;
         document.getElementById('setLang').value = settings.languageCode;
+        document.getElementById('setVoiceStyle').value = settings.voiceStyle || 'feminine';
         document.getElementById('setAutoSpeak').checked = settings.autoSpeak;
         document.getElementById('setPinInput').value = savedPin || '';
         headerTitle.textContent = `${settings.assistantName.toUpperCase()} AI`;
@@ -1329,6 +1368,7 @@ Optionally append ONE tag at the end if needed:
           provider: document.getElementById('setProvider').value,
           apiKey: document.getElementById('setApiKey').value.trim(),
           languageCode: document.getElementById('setLang').value,
+          voiceStyle: document.getElementById('setVoiceStyle').value,
           autoSpeak: document.getElementById('setAutoSpeak').checked
         };
         safeWrite(STORAGE_SETTINGS, settings);
