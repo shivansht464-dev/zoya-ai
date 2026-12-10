@@ -1294,7 +1294,7 @@ Optionally append ONE tag at the end if needed:
             const parts = actMatch[1].split('|');
             const actType = (parts[0] || '').toUpperCase();
             // AI-generated SOS tags are never executed automatically.
-            if (actType === 'TIMER') startTimer(parseInt(parts[1], 10) || 60);
+            // Never execute model-generated timer actions; users can start timers directly or via "Agent execute".
             if (actType === 'SEARCH') {
               const q = parts[1] || text;
               linkUrl = `https://www.google.com/search?q=${encodeURIComponent(q)}`;

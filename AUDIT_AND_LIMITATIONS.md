@@ -1,53 +1,57 @@
 # Zoya AI — engineering audit and current limitations
 
-This note describes what has been changed on the `zoya-agent-improvements` branch and what still requires a real browser/device test.
+This note reflects the current state of the `zoya-agent-improvements` branch. CI results and physical-device results are deliberately reported separately.
 
-## Changes in this branch
-- Chat messages are saved in browser local storage and restored after reload; history is capped at 50 messages.
+## Implemented on this branch
+
+### Core app and reliability
+- Chat history is stored in browser local storage and restored after reload; history is capped at 50 messages.
 - Contacts and routine cards are built with DOM text nodes instead of interpolating user-controlled values into `innerHTML`.
-- Contact call/WhatsApp links are created only from normalized digits.
-- The link checker validates URL syntax and allowed web protocols before applying basic warning heuristics.
-- The link checker explicitly avoids claiming that a link is safe.
-- PIN entry is restricted to 4–6 digits. The UI now explains that this is only a browser-level deterrent and that the PIN is stored locally.
-- The UI warns that provider API keys are stored in browser local storage and should not be used on shared devices.
-- The service worker uses a versioned cache, removes older Zoya caches on activation, and prefers fresh app-shell navigation responses.
+- Contact call/WhatsApp links are created from normalized phone digits.
+- The link checker validates URL syntax and allowed web protocols before applying basic warning heuristics. It does not claim a link is safe.
+- PIN entry is restricted to 4–6 digits. The UI explains that this is only a browser-level deterrent and that the PIN is stored locally.
+- The service worker uses a versioned cache and removes older Zoya caches on activation.
+- CI checks that the web and Android HTML assets match, runs Node syntax validation on embedded JavaScript, and builds a debug APK.
+
+### Voice
+- Android now has a native TextToSpeech bridge in addition to the existing native speech-recognition bridge.
+- Replies use native Android TTS inside the APK; browser SpeechSynthesis remains the fallback for the web/PWA version.
+- Settings include Hindi/Hinglish language and a feminine-style voice preference. Android chooses a matching installed voice when it can; pitch is adjusted as a preference.
+- A feminine-sounding voice is not guaranteed: actual voice identity and quality depend on the Android TTS engine and installed Hindi voice data. Users may need to install/select Hindi voice data in Android Text-to-Speech settings.
+- Speech output can be stopped from the voice orb. Automatic spoken replies can be disabled in Settings.
+
+### Memory and feedback
+- Users can explicitly save memories through the Settings panel or commands such as `remember this ...` / `yaad rakh ...`.
+- Users can ask to show memories, forget matching items, delete individual entries, or clear all saved memories.
+- Saved memories are capped at 50 entries and stored locally in the current browser/app profile.
+- Basic secret-pattern checks reject likely passwords, PINs, OTPs and API keys, but this heuristic is not a security guarantee. Do not save secrets or sensitive information.
+- Assistant replies have Helpful / Not helpful controls. The last 40 ratings are stored locally and the aggregate counts are supplied as style guidance in future AI prompts.
+- Feedback does not fine-tune or train the underlying AI model. Users can clear feedback history.
+
+### Agent mode
+- Agent Mode can ask the configured Gemini/OpenAI provider to produce a multi-step plan and, for Gemini, use its grounded search capability when available.
+- A user can explicitly run a small allow-list of local actions with commands such as `Agent execute timer 5 minutes`, `Agent execute battery`, `Agent execute vibrate`, or `Agent execute open YouTube`.
+- The local allow-list is limited to timer, time/date, battery, vibration, and preparing a link to open a supported app. App-opening links still require the user to tap.
+- Agent Mode cannot silently place calls, send messages, make purchases/payments, dispatch SOS, change sensitive settings, control arbitrary apps, or execute arbitrary code.
+- Model-generated action tags are untrusted. They do not trigger SOS or timers automatically. Call/search tags can at most prepare a link for the user to review and tap.
 
 ## Important limitations still open
-1. **API key exposure:** Gemini/OpenAI keys are sent from the browser. A production release should use a trusted backend proxy and per-user authentication/rate limits. Never commit a real API key.
-2. **PIN protection:** local storage is not a secure vault. A user with access to the browser profile/devtools can bypass this lock. Do not store sensitive information behind it.
-3. **Wake word/background voice:** a PWA/browser cannot reliably provide always-on background wake-word listening. This needs a native Android app and explicit microphone permission/foreground-service design.
-4. **Calling and messaging:** web links can open the phone dialer or WhatsApp, but this page cannot silently place calls or send WhatsApp messages. User confirmation remains required.
-5. **SOS:** the SOS banner/tone is local to the page. It does not dispatch an emergency call or guarantee that a contact receives an alert. The user must use the visible emergency calling option.
+
+1. **API key exposure:** Gemini/OpenAI keys are sent from the browser and stored in local storage. A production release should use a trusted backend proxy with per-user authentication and rate limits. Never commit a real API key.
+2. **Local storage privacy:** chat, saved memories, feedback, contacts, routines, settings and the PIN are not encrypted or synced. Clearing app/site data removes them. The browser-level PIN is not a secure vault.
+3. **Wake word/background voice:** the current app does not provide reliable always-on wake-word listening. This requires a carefully permissioned native Android foreground-service design and a visible microphone indicator.
+4. **Calling and messaging:** links can open the dialer or WhatsApp, but the app does not silently place calls or send messages. User confirmation remains required.
+5. **SOS:** the SOS banner/tone is local to the page. It does not dispatch an emergency call or guarantee that a contact receives an alert. Use the visible emergency calling option when needed.
 6. **Link checker:** checks are heuristic only; no URL reputation service or malware scanning is connected. A green result is not proof of safety.
-7. **Durable memory:** chat history is stored only in this browser's local storage, on this device/profile. It is not synced, encrypted, or available across devices. Clearing site data removes it.
-8. **AI response actions:** model-generated action tags should be treated as untrusted. Before production, replace free-form model tags with a strict, allow-listed structured action schema and explicit user confirmation for consequential actions.
-9. **Privacy and deployment:** review external CDN/font dependencies, add a privacy notice, and serve the app over HTTPS. PWA service workers require a secure context (localhost is also allowed).
+7. **Voice availability:** native TTS availability, language support and voice gender/style vary by device and installed TTS package. A real Android-device test is still required to confirm the preferred voice on the target phone.
+8. **Agent scope:** this is a bounded planner plus a small local action allow-list, not a fully autonomous background agent. It cannot operate arbitrary third-party apps or carry out external tasks without user interaction.
+9. **Deployment/privacy:** review external CDN/font dependencies, add a privacy notice, use HTTPS, and move provider keys to a secure backend before public distribution.
 
 ## Verification status
-- Source changes were committed to this feature branch.
-- No browser automation, live API calls, Android installation, or physical-device testing has been performed in this environment.
-- Before merging, test chat persistence, malicious-looking contact/routine names, invalid URLs, offline reload, PIN behavior, voice recognition permissions, and provider API errors in a real browser.
 
+- Android debug APK build and JavaScript validation passed for commit `9d3b2c16fbd17f6590b1d09780305f78f58f4901` (native TTS change).
+- Android debug APK build and JavaScript validation passed for commit `d8fe26a426f51e5b925074da7b4e22f1f2a54120` (memory and feedback change).
+- Later Android manifest and agent-action commits have their own CI runs; check those runs before treating the latest branch head as fully validated.
+- No physical Android installation or on-device voice test has been performed in this environment. A successful CI build does not prove that the installed phone has a working Hindi/feminine TTS voice.
+- Before merging, test voice playback and stop controls, microphone permissions, saved-memory add/show/delete, feedback persistence, agent allow-list rejection, offline reload, PIN behavior, and provider API errors on a real device.
 
-# Zoya Autonomous Agent Engine — v1
-
-## Included
-- Explicit agent mode is activated with commands such as "Agent: plan my project" or "Agent mode".
-- Uses the configured Gemini/OpenAI provider to produce a structured multi-step plan.
-- Agent instructions require honesty about tool access, task status, and verification.
-- Planning mode does not interpret model-generated action tags or automatically run calls, messages, SOS, payments, purchases, or other consequential actions.
-- Existing normal chat and local command paths remain separate.
-
-## Boundaries
-- This is a planning/orchestration foundation, not a fully autonomous background agent.
-- It cannot operate other apps or perform external actions unless a future, explicitly permissioned native integration is added.
-- Agent planning requires a configured provider API key and internet access.
-- Plans are model-generated and should be checked; no claim of completion is made until independently verified.
-
-
-## Recent reliability and safety fixes
-- Agent command detection now initializes the normalized command text before evaluating agent-mode phrases.
-- Calculator expressions are evaluated by a restricted arithmetic parser; dynamic JavaScript execution has been removed.
-- AI-generated SOS tags are ignored rather than triggering the local SOS alarm. SOS remains available only through an explicit local user command.
-- The Android APK release workflow now uploads a uniquely named APK per build instead of deleting/replacing a shared asset.
-- CI checks that the web and Android HTML assets match and runs Node syntax validation on embedded JavaScript.
