@@ -954,12 +954,12 @@ Optionally append ONE tag at the end if needed:
           const grounding = candidate?.groundingMetadata || {};
           const queries = Array.isArray(grounding.webSearchQueries) ? grounding.webSearchQueries : [];
           const sources = (grounding.groundingChunks || [])
-            .filter(chunk => chunk.web && /^https?:\\/\\//i.test(chunk.web.uri || ''))
-            .map((chunk, index) => `${index + 1}. ${chunk.web.title || 'Web source'} — ${chunk.web.uri}`);
+            .filter(chunk => chunk.web && /^https?:\/\//i.test(chunk.web.uri || ''))
+            .map((chunk, index) => \`\${index + 1}. \${chunk.web.title || 'Web source'} — \${chunk.web.uri}\`);
           const researchNotes = [];
           if (queries.length) researchNotes.push('Search queries: ' + queries.join('; '));
-          if (sources.length) researchNotes.push('Sources:\\n' + [...new Set(sources)].join('\\n'));
-          return researchNotes.length ? answer + '\\n\\n' + researchNotes.join('\\n') : answer + '\\n\\nLive search sources were not returned; verify important facts independently.';
+          if (sources.length) researchNotes.push('Sources:\n' + [...new Set(sources)].join('\n'));
+          return researchNotes.length ? answer + '\n\n' + researchNotes.join('\n') : answer + '\n\nLive search sources were not returned; verify important facts independently.';
         } else {
           const messages = [{ role: 'system', content: sysPrompt }].concat(
             recentHistory.map(m => ({ role: m.isUser ? 'user' : 'assistant', content: m.text }))
