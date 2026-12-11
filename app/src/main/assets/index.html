@@ -221,7 +221,7 @@
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1" for="setProvider">Smart AI Provider</label>
           <select id="setProvider" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none">
-            <option value="GEMINI">Google Gemini (gemini-2.5-flash)</option>
+            <option value="GEMINI">Google Gemini (gemini-3.5-flash-lite)</option>
             <option value="OPENAI">OpenAI (gpt-4o-mini)</option>
           </select>
         </div>
@@ -244,6 +244,7 @@
             <option value="natural">Natural / default device voice</option>
           </select>
           <p class="text-[11px] text-slate-400 mt-1">Actual voice options depend on Android Text-to-Speech and installed Hindi voice data.</p>
+          <button id="testVoiceBtn" type="button" class="mt-2 px-3 py-2 rounded-lg bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Test Zoya Voice</button>
         </div>
         <div class="flex items-center justify-between pt-1">
           <div>
@@ -1098,7 +1099,7 @@ Optionally append ONE tag at the end if needed:
         const recentHistory = chatHistory.slice(-8);
 
         if (settings.provider === 'GEMINI') {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
+          const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
           const contents = recentHistory.map(m => ({
             role: m.isUser ? 'user' : 'model',
             parts: [{ text: m.text }]
@@ -1111,7 +1112,10 @@ Optionally append ONE tag at the end if needed:
           if (mode === 'agent') requestBody.tools = [{ googleSearch: {} }];
           const res = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': settings.apiKey
+            },
             body: JSON.stringify(requestBody)
           });
           if (!res.ok) {
@@ -1565,6 +1569,11 @@ Optionally append ONE tag at the end if needed:
         } else {
           document.getElementById('pinErrorMsg').classList.remove('hidden');
         }
+      });
+
+      document.getElementById('testVoiceBtn').addEventListener('click', () => {
+        unlockSpeech();
+        speakText('Namaste! Main Zoya hoon. Kya main aapki madad kar sakti hoon?', true);
       });
 
       document.getElementById('saveSettingsBtn').addEventListener('click', () => {
