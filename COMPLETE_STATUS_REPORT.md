@@ -329,3 +329,23 @@ fast-forward over 14 intervening commits preserved.
    from CI log, downloaded asset digest). Device behaviours (speech
    recognition quality, live transcript, call connect, YouTube
    playback start, WhatsApp/SMS send taps) remain user phone tests.
+
+### Final Voice Fix — CI verification (appended)
+
+- Push commit `858e0c2` → GitHub Actions **run 69
+  (48764778346) = SUCCESS**
+  https://github.com/shivansht464-dev/zoya-ai/actions/runs/48764778346
+- CI Verify-step signer fingerprint:
+  `4aa4484771ec35d618f9dda2a0504ac8066e36f647e7de863a94a7620ab965c2`
+  (identical to local build + permanent keystore).
+- Published asset downloaded and re-verified independently:
+  `Zoya-AI-1.3-5-run69.apk` (1,030,023 bytes, SHA-256
+  `f40e39a0a4e065a477f918c5279f5a106dc623bf8e32bfe1dd2f2e34b3657faf`
+  == release digest; ZIP OK; apksigner v2 true, same signer;
+  vc5/vn1.3/min24). Direct URL:
+  https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-5-run69.apk
+- DEVICE STATUS: **not tested on a physical phone by the developer.**
+  Voice recognition quality, live transcripts, YouTube playback start,
+  call connection (after user tap + permission), WhatsApp/SMS send
+  taps all remain user phone tests. This docs commit triggers an
+  identical-code CI run; its asset is the newest run-numbered file.

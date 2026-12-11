@@ -770,3 +770,10 @@ these updates automatically — the files in the repo are the record.
 7. User action: Pending phone tests — voice commands incl. Devanagari,
    Mummy/Mom call (confirm tap + permission), WhatsApp/SMS send taps,
    YouTube open/search + whether playback starts.
+
+### Step B8 (appended) — CI run 69 success + asset verified
+- Run 69 (48764778346, 858e0c2) SUCCESS; CI fingerprint 4aa44847...65c2.
+- Downloaded Zoya-AI-1.3-5-run69.apk: digest matches release
+  (f40e39a0...faf), ZIP OK, v2 signature valid same signer, vc5.
+- URL: https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-5-run69.apk
+- Phone tests still Pending (voice/playback/call/sends).
