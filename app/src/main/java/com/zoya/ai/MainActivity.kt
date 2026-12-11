@@ -25,6 +25,8 @@ class MainActivity : Activity() {
     private var pendingWebPermission: PermissionRequest? = null
     private val audioPermissionRequest = 4102
     private val nativeSpeechRequest = 4103
+    private val nativeSpeechPermissionRequest = 4104
+    private var pendingNativeSpeechLanguage: String? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeech: SpeechRequest? = null
@@ -194,6 +196,16 @@ class MainActivity : Activity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == nativeSpeechPermissionRequest) {
+            val language = pendingNativeSpeechLanguage
+            pendingNativeSpeechLanguage = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                launchRecognizer(language)
+            } else if (::webView.isInitialized) {
+                webView.evaluateJavascript("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Microphone permission denied. Android Settings mein Zoya ko mic permission dein.')", null)
+            }
+            return
+        }
         if (requestCode == audioPermissionRequest) {
             val request = pendingWebPermission
             pendingWebPermission = null
@@ -244,20 +256,37 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun startListening(language: String?) {
             runOnUiThread {
-                try {
-                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, language?.takeIf { it.isNotBlank() } ?: "hi-IN")
-                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Zoya ke liye boliye")
-                    }
-                    startActivityForResult(intent, nativeSpeechRequest)
-                } catch (_: ActivityNotFoundException) {
-                    webView.evaluateJavascript("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Speech service unavailable')", null)
-                } catch (_: Exception) {
-                    webView.evaluateJavascript("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Voice input could not start')", null)
+                // The native recognizer path must request RECORD_AUDIO itself;
+                // the WebChromeClient permission flow only covers web content
+                // and is bypassed when this bridge is used.
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                    pendingNativeSpeechLanguage =
+                        language?.takeIf { it.isNotBlank() } ?: "hi-IN"
+                    requestPermissions(
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        nativeSpeechPermissionRequest
+                    )
+                } else {
+                    launchRecognizer(language)
                 }
             }
+        }
+    }
+
+    private fun launchRecognizer(language: String?) {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, language?.takeIf { it.isNotBlank() } ?: "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Zoya ke liye boliye")
+            }
+            startActivityForResult(intent, nativeSpeechRequest)
+        } catch (_: ActivityNotFoundException) {
+            if (::webView.isInitialized) webView.evaluateJavascript("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Speech service unavailable on this device')", null)
+        } catch (_: Exception) {
+            if (::webView.isInitialized) webView.evaluateJavascript("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Voice input could not start')", null)
         }
     }
 

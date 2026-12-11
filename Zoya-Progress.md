@@ -42,9 +42,17 @@ device and/or a valid provider API key (never commit or share keys).
   key on a device/network; dummy-key probes return 400 API_KEY_INVALID for
   every model, proving auth is checked before model existence.
 
-## Stage 3 — Microphone permission + voice input/output fixes (planned)
-- RECORD_AUDIO request before native recognizer, listening-cancel state fix,
-  manifest recognizer visibility.
+## Stage 3 — Microphone permission + voice input/output fixes (done, device unverified)
+- Kotlin native recognizer now requests RECORD_AUDIO itself (new request
+  code 4104, pending language preserved, recognizer launched on grant via
+  extracted `launchRecognizer()`; denial reports a specific JS error).
+  Previously only the WebChromeClient web-permission path requested it,
+  which the APK's native bridge bypasses.
+- Manifest `<queries>` now also declares `RECOGNIZE_SPEECH` visibility.
+- JS: `nativeListening` flag prevents a second orb tap from launching a
+  second system recognizer while one is open; cleared on result/error.
+- Verified: unit tests, JS syntax, Kotlin compiles (`compileDebugKotlin`).
+- Unverified: actual mic capture / recognizer behaviour on a phone.
 
 ## Stage 4 — Agent Brain, persistent memory, feedback improvements (planned)
 - Structured plan summary/verification, relevance-ranked memory retrieval,

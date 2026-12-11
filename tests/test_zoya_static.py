@@ -66,6 +66,13 @@ class TestAndroidWiring(unittest.TestCase):
         self.assertIn("TextToSpeech", KOTLIN)
         self.assertIn("RecognizerIntent.ACTION_RECOGNIZE_SPEECH", KOTLIN)
 
+    def test_native_mic_permission_flow(self):
+        self.assertIn("nativeSpeechPermissionRequest", KOTLIN)
+        self.assertIn("pendingNativeSpeechLanguage", KOTLIN)
+        self.assertIn("launchRecognizer", KOTLIN)
+        self.assertIn("android.speech.action.RECOGNIZE_SPEECH", MANIFEST)
+        self.assertIn("nativeListening", INDEX)
+
     def test_js_voice_paths_present(self):
         self.assertIn("hasNativeTts", INDEX)
         self.assertIn("webkitSpeechRecognition", INDEX)

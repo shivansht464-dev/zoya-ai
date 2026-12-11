@@ -500,6 +500,7 @@
       let state = 'IDLE'; // IDLE, LISTENING, THINKING, SPEAKING
       let zoyaMood = 'Cheerful';
       let recognition = null;
+      let nativeListening = false;
       let timerInterval = null;
       let timerRemaining = 0;
       let sosInterval = null;
@@ -1380,17 +1381,26 @@ Optionally append ONE tag at the end if needed:
           setOrbState('IDLE');
           return;
         }
+        if (state === 'LISTENING' && nativeListening) {
+          // The system recognizer dialog is already open; a second orb tap
+          // must not launch another recognizerActivity on top of it.
+          showToast('Voice dialog open hai — wahi se bolein ya cancel karein.');
+          return;
+        }
         // Prefer Android's native recognizer inside the APK: WebView's SpeechRecognition
         // support differs across Android versions and installed WebView providers.
         if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.startListening === 'function') {
           window.onZoyaNativeSpeechResult = (transcript) => {
+            nativeListening = false;
             setOrbState('IDLE');
             if (transcript) handleCommand(transcript);
           };
           window.onZoyaNativeSpeechError = (message) => {
+            nativeListening = false;
             setOrbState('IDLE');
             showToast(message || 'Voice input unavailable. Type your command instead.');
           };
+          nativeListening = true;
           setOrbState('LISTENING');
           window.ZoyaNativeVoice.startListening(settings.languageCode || 'hi-IN');
           return;
