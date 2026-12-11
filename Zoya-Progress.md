@@ -712,3 +712,27 @@ these updates automatically — the files in the repo are the record.
    signer), then install this release; all future releases update in
    place. Keep ~/zoya-signing credentials backed up securely offline —
    losing keystore+password means future updates break again.
+
+### Step B7 — Build #52 fix (sync) + signed release proof
+1. Task: fix GitHub Actions Build #52 (run 48755204551, commit fc52e54,
+   failed step "Validate web and Android JavaScript").
+2. Exact cause (from run log + local repro): fc52e54 changed only root
+   index.html (#voiceScreen bottom-panel classes) without syncing the
+   Android asset; `sync-android-assets.py --check` exited 1
+   ("index.html out of sync") before JS checks ran.
+3. Changed: fast-forwarded fc52e54, ran sync script (asset one-line
+   mirror only), updated COMPLETE_STATUS_REPORT.md with this evidence.
+   Backups taken outside repo before edits.
+4. Commands/results: sync --check exit 0; 47/47 tests pass (incl.
+   JS syntax); `gradle assembleRelease assembleDebug` with local
+   ~/zoya-signing env (values never printed) BUILD SUCCESSFUL (3m30s);
+   release apksigner v2 true, SHA-256 4aa44847...65c2 == permanent
+   keystore; debug cert de0812... unchanged (preserved); release
+   manifest vc4/vn1.3/min24/target35.
+5. Errors/fixes: run-51 Maven 429 was the prior failure (external);
+   run-52 sync drift fixed above. CI re-verification appended after push.
+6. Current/next: push fix, watch new CI run, verify CI fingerprint ==
+   local, download published versioned asset + re-verify, final report
+   with direct URL (device-untested label retained).
+7. User action: after publish, uninstall old debug-signed Zoya ONCE,
+   install vc4 signed release, test on phone.
