@@ -254,7 +254,38 @@ assert.strictEqual(validateImageForVision({name: 'a.png', mimeType: 'image/png',
 assert.strictEqual(validateImageForVision({name: 'a.jpg', mimeType: '', size: 100}).mimeType, 'image/jpeg');
 assert.strictEqual(validateImageForVision({name: 'a.pdf', mimeType: 'application/pdf', size: 100}).ok, false);
 assert.strictEqual(validateImageForVision({name: 'a.png', mimeType: 'image/png', size: 2000000}).reason, 'too-large');
-console.log('pure-ok');
+async function runBinaryTests() {
+  const zlib = require('zlib');
+  const NL = String.fromCharCode(10);
+  function makeZip(name, content, method) {
+    const nameB = Buffer.from(name);
+    const raw = Buffer.from(content);
+    const data = method === 8 ? zlib.deflateRawSync(raw) : raw;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(method, 8); local.writeUInt32LE(data.length, 18); local.writeUInt16LE(nameB.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(method, 10); central.writeUInt32LE(data.length, 20); central.writeUInt16LE(nameB.length, 28);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(1, 8); eocd.writeUInt16LE(1, 10); eocd.writeUInt32LE(central.length, 12); eocd.writeUInt32LE(30 + nameB.length + data.length, 16);
+    return Buffer.concat([local, nameB, data, central, nameB, eocd]);
+  }
+  const toBuf = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  const docxXml = '<w:document><w:p><w:r><w:t>Hello DOCX</w:t></w:r></w:p></w:document>';
+  const r1 = await extractZipText(toBuf(makeZip('word/document.xml', docxXml, 0)), ['word/document.xml']);
+  assert.strictEqual(extractDocxText(r1.texts['word/document.xml']), 'Hello DOCX');
+  const r2 = await extractZipText(toBuf(makeZip('word/document.xml', docxXml, 8)), ['word/document.xml']);
+  assert.strictEqual(extractDocxText(r2.texts['word/document.xml']), 'Hello DOCX');
+  const shared = parseSharedStrings('<sst><si><t>Name</t></si><si><t>Rahul</t></si></sst>');
+  assert.deepStrictEqual(shared, ['Name', 'Rahul']);
+  const rows = parseSheetValues('<sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row></sheetData>', shared);
+  assert.deepStrictEqual(rows, ['Name | Rahul']);
+  const pdfPlain = Buffer.from('%PDF-1.4' + NL + 'stream' + NL + '(Hello PDF) Tj' + NL + 'endstream');
+  assert.strictEqual(await extractPdfText(toBuf(pdfPlain)), 'Hello PDF');
+  const comp = zlib.deflateSync(Buffer.from('(Compressed PDF) Tj'));
+  const pdfComp = Buffer.concat([Buffer.from('%PDF-1.4' + NL + 'stream' + NL), comp, Buffer.from(NL + 'endstream')]);
+  assert.strictEqual(await extractPdfText(toBuf(pdfComp)), 'Compressed PDF');
+}
+runBinaryTests().then(() => console.log('pure-ok')).catch(e => { console.error(e); process.exit(1); });
 """
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
             f.write(script)
@@ -351,7 +382,11 @@ class TestAdvancedResearchAndFiles(unittest.TestCase):
         self.assertIn('id="fileInput"', INDEX)
         self.assertIn('id="askFileBtn"', INDEX)
         self.assertIn("function analyzeTextFile", INDEX)
-        self.assertIn("binary format abhi supported nahi", INDEX)
+        self.assertIn("ye format abhi supported nahi hai", INDEX)
+        self.assertIn("function parseZipEntries", INDEX)
+        self.assertIn("function extractZipText", INDEX)
+        self.assertIn("function extractPdfText", INDEX)
+        self.assertIn("function extractDocxText", INDEX)
         self.assertIn("200 * 1024", INDEX)
 
 

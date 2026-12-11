@@ -571,3 +571,27 @@ these updates automatically — the files in the repo are the record.
 6. Current/next: B3 binary parsers (ZIP/DOCX/XLSX/PDF-basic) next.
 7. User action: Pending — on phone pick an image, ask a question,
    confirm the answer actually describes the image.
+
+### Step B3 — Binary file parsers (ZIP/DOCX/XLSX/PDF-basic)
+1. Task: PDF/DOCX/XLSX/ZIP reading without faking complex-document support.
+2. Changed: `index.html` (+asset) pure parsers — ZIP central-directory
+   + local-header fallback (`parseZipEntries`), stored/deflate-raw
+   inflate via DecompressionStream (`extractZipText`), DOCX paragraph
+   text (`extractDocxText`), XLSX shared-strings + sheet values
+   (`parseSharedStrings`/`parseSheetValues`), PDF stream text with
+   FlateDecode inflate + uncompressed fallback (`extractPdfText`,
+   CRLF-trimmed stream bounds). File handler routes pdf/docx/xlsx/zip
+   (≤2MB) through parsers into the existing analysis/preview/Ask flow;
+   pptx/rar/media remain clearly unsupported; scanned PDFs yield an
+   honest no-text message.
+3. Commands: sync script, unit tests (Node executes stored+deflated
+   ZIP, DOCX, XLSX and plain+compressed PDF fixtures).
+4. Results: 42/42 tests pass. Real-world complex documents (encoded
+   fonts, scanned pages, encrypted files): Pending device/user files.
+5. Errors/fixes: compressed-PDF test initially failed — stream slice
+   included the trailing newline before endstream which broke inflate;
+   trimmed CRLF bounds and re-ran green. One stale static assertion
+   updated to the new supported-format behaviour.
+6. Current/next: B4 calendar bridge next.
+7. User action: Pending — on phone open a real .docx/.xlsx/.pdf/.zip
+   from the file picker and confirm preview text matches the document.

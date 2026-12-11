@@ -346,8 +346,8 @@
 
       <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
         <h3 class="text-sm font-bold text-white">File Intelligence (text files)</h3>
-        <p class="text-[11px] text-slate-400">Text files select karein (.txt/.md/.json/.csv/code, max 200KB): size, lines, JSON/CSV jaanch aur preview dikhega. PDF/DOCX/XLSX/ZIP ke parsers alag se aayenge; images ke liye neeche Vision picker hai.</p>
-        <input id="fileInput" type="file" accept=".txt,.md,.json,.csv,.js,.kt,.java,.html,.xml,.log,text/plain,application/json,text/csv" class="w-full text-xs text-slate-300" />
+        <p class="text-[11px] text-slate-400">Text files (.txt/.md/.json/.csv/code, max 200KB) aur PDF/DOCX/XLSX/ZIP (max 2MB, basic text extraction) select karein: size, lines, JSON/CSV jaanch aur preview dikhega. Scanned/complex documents Pending hain; images ke liye neeche Vision picker hai.</p>
+        <input id="fileInput" type="file" accept=".txt,.md,.json,.csv,.pdf,.docx,.xlsx,.zip,.js,.kt,.java,.html,.xml,.log,text/plain,application/json,text/csv,application/pdf" class="w-full text-xs text-slate-300" />
         <p id="fileResult" class="text-xs text-slate-300 whitespace-pre-wrap">Koi file select nahi ki.</p>
         <button id="askFileBtn" type="button" class="w-full py-2 rounded-xl bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Ask Zoya about this file</button>
         <p class="text-[11px] text-slate-400 pt-1">Vision: image select karein (PNG/JPG/WebP/GIF, max 1.5MB), sawaal chat box mein likhein, phir Ask dabayein. Image sirf tabhi AI ko jayegi jab aap Ask dabayein; API key Settings mein honi chahiye.</p>
@@ -1457,6 +1457,175 @@
         if (!/^image\/(png|jpeg|webp|gif)$/.test(mime)) return { ok: false, reason: 'unsupported-type', mimeType: mime };
         if (Number(m.size || 0) > 1500000) return { ok: false, reason: 'too-large', mimeType: mime };
         return { ok: true, mimeType: mime };
+      }
+      function parseZipEntries(buffer) {
+        const bytes = new Uint8Array(buffer || new ArrayBuffer(0));
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const entries = [];
+        let eocd = -1;
+        for (let i = bytes.length - 22; i >= 0; i--) {
+          if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) { eocd = i; break; }
+        }
+        if (eocd >= 0) {
+          try {
+            const count = view.getUint16(eocd + 10, true);
+            let p = view.getUint32(eocd + 16, true);
+            for (let n = 0; n < count; n++) {
+              if (p + 46 > bytes.length || view.getUint32(p, true) !== 0x02014b50) break;
+              const nameLen = view.getUint16(p + 28, true);
+              const extraLen = view.getUint16(p + 30, true);
+              const commentLen = view.getUint16(p + 32, true);
+              const name = new TextDecoder('utf-8').decode(bytes.subarray(p + 46, p + 46 + nameLen));
+              entries.push({
+                name,
+                method: view.getUint16(p + 10, true),
+                compressedSize: view.getUint32(p + 20, true),
+                localOffset: view.getUint32(p + 42, true)
+              });
+              p += 46 + nameLen + extraLen + commentLen;
+            }
+          } catch (e) {}
+        }
+        if (!entries.length) {
+          let p = 0;
+          while (p + 30 <= bytes.length && view.getUint32(p, true) === 0x04034b50) {
+            const nameLen = view.getUint16(p + 26, true);
+            const extraLen = view.getUint16(p + 28, true);
+            const compSize = view.getUint32(p + 18, true);
+            const name = new TextDecoder('utf-8').decode(bytes.subarray(p + 30, p + 30 + nameLen));
+            const dataStart = p + 30 + nameLen + extraLen;
+            entries.push({ name, method: view.getUint16(p + 8, true), compressedSize: compSize, localOffset: p, dataStart });
+            if (!compSize) break;
+            p = dataStart + compSize;
+          }
+        }
+        return entries;
+      }
+
+      async function inflateBytes(bytes, format) {
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
+        const buf = await new Response(stream).arrayBuffer();
+        return new Uint8Array(buf);
+      }
+
+      async function extractZipText(buffer, wantedNames) {
+        const bytes = new Uint8Array(buffer);
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const entries = parseZipEntries(buffer);
+        const texts = {};
+        const wanted = Array.isArray(wantedNames) ? wantedNames : [];
+        for (const name of wanted) {
+          const entry = entries.find(e => e.name === name);
+          if (!entry) continue;
+          try {
+            let start = entry.dataStart;
+            if (start === undefined) {
+              const lo = entry.localOffset;
+              start = lo + 30 + view.getUint16(lo + 26, true) + view.getUint16(lo + 28, true);
+            }
+            const slice = bytes.subarray(start, start + entry.compressedSize);
+            if (entry.method === 0) texts[name] = new TextDecoder('utf-8').decode(slice);
+            else if (entry.method === 8) texts[name] = new TextDecoder('utf-8').decode(await inflateBytes(slice, 'deflate-raw'));
+          } catch (e) {}
+        }
+        return { entries: entries.map(e => e.name), texts };
+      }
+
+      function stripXmlTags(xml) {
+        return String(xml || '')
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+          .replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+          .replace(/[ \t]+/g, ' ')
+          .trim();
+      }
+
+      function extractDocxText(xml) {
+        const withBreaks = String(xml || '').replace(/<\/w:p>/g, String.fromCharCode(10));
+        return stripXmlTags(withBreaks)
+          .split(String.fromCharCode(10))
+          .map(line => line.trim())
+          .filter(Boolean)
+          .join(String.fromCharCode(10));
+      }
+
+      function parseSharedStrings(xml) {
+        const out = [];
+        const siRegex = /<si>([\s\S]*?)<\/si>/g;
+        let m;
+        while ((m = siRegex.exec(String(xml || ''))) !== null) out.push(stripXmlTags(m[1]));
+        return out;
+      }
+
+      function parseSheetValues(sheetXml, sharedStrings) {
+        const rows = [];
+        const shared = Array.isArray(sharedStrings) ? sharedStrings : [];
+        const rowRegex = /<row[^>]*>([\s\S]*?)<\/row>/g;
+        let rm;
+        while ((rm = rowRegex.exec(String(sheetXml || ''))) !== null) {
+          const cells = [];
+          const cellRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
+          let cm;
+          while ((cm = cellRegex.exec(rm[1])) !== null) {
+            const attrs = cm[1] || '';
+            const inner = cm[2] || '';
+            const vm = inner.match(/<v>([\s\S]*?)<\/v>/);
+            const tm = inner.match(/<t[^>]*>([\s\S]*?)<\/t>/);
+            if (/t="s"/.test(attrs) && vm) cells.push(shared[parseInt(vm[1], 10)] || '');
+            else if (tm) cells.push(stripXmlTags(tm[1]));
+            else if (vm) cells.push(stripXmlTags(vm[1]));
+          }
+          rows.push(cells.join(' | '));
+        }
+        return rows;
+      }
+
+      function decodePdfString(raw) {
+        return String(raw || '').replace(/\\([0-7]{1,3}|.)/g, (whole, ch) => {
+          if (/^[0-7]{1,3}$/.test(ch)) return String.fromCharCode(parseInt(ch, 8));
+          if (ch === 'n') return String.fromCharCode(10);
+          if (ch === 'r') return String.fromCharCode(13);
+          if (ch === 't') return String.fromCharCode(9);
+          return ch;
+        });
+      }
+
+      function extractPdfTextFromContent(content) {
+        const parts = [];
+        const re = /\((?:\\.|[^()\\])*\)/g;
+        let m;
+        const src = String(content || '');
+        while ((m = re.exec(src)) !== null) {
+          const decoded = decodePdfString(m[0].slice(1, -1)).trim();
+          if (decoded) parts.push(decoded);
+        }
+        return parts.join(' ');
+      }
+
+      async function extractPdfText(buffer) {
+        const bytes = new Uint8Array(buffer || new ArrayBuffer(0));
+        const full = new TextDecoder('latin1').decode(bytes);
+        const texts = [];
+        const streamRe = /stream\r?\n/g;
+        let match;
+        while ((match = streamRe.exec(full)) !== null) {
+          const start = match.index + match[0].length;
+          const end = full.indexOf('endstream', start);
+          if (end < 0) break;
+          let dataEnd = end;
+          while (dataEnd > start && (bytes[dataEnd - 1] === 10 || bytes[dataEnd - 1] === 13)) dataEnd -= 1;
+          const slice = bytes.subarray(start, dataEnd);
+          let content = '';
+          try {
+            content = new TextDecoder('latin1').decode(await inflateBytes(slice, 'deflate'));
+          } catch (e) {
+            content = new TextDecoder('latin1').decode(slice);
+          }
+          const extracted = extractPdfTextFromContent(content);
+          if (extracted.trim()) texts.push(extracted.trim());
+          streamRe.lastIndex = end + 9;
+        }
+        return texts.join(String.fromCharCode(10));
       }
       // ===PURE-TESTABLE-END===
 
@@ -2643,9 +2812,47 @@ Optionally append ONE tag at the end if needed:
         const file = event.target.files && event.target.files[0];
         const el = document.getElementById('fileResult');
         if (!file) return;
-        if (/\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|jpg|jpeg|png|gif|mp3|mp4)$/i.test(file.name)) {
+        if (/\.(pdf|docx|xlsx|zip)$/i.test(file.name)) {
+          if (file.size > 2 * 1024 * 1024) {
+            lastFileAnalysis = null;
+            if (el) el.textContent = `${file.name}: binary file bahut badi hai (2MB parser limit).`;
+            return;
+          }
+          try {
+            const buf = await file.arrayBuffer();
+            let extracted = '';
+            if (/\.pdf$/i.test(file.name)) {
+              extracted = await extractPdfText(buf);
+            } else if (/\.docx$/i.test(file.name)) {
+              const r = await extractZipText(buf, ['word/document.xml']);
+              extracted = extractDocxText(r.texts['word/document.xml'] || '');
+            } else if (/\.xlsx$/i.test(file.name)) {
+              const r = await extractZipText(buf, ['xl/sharedStrings.xml', 'xl/worksheets/sheet1.xml']);
+              const shared = parseSharedStrings(r.texts['xl/sharedStrings.xml'] || '');
+              extracted = parseSheetValues(r.texts['xl/worksheets/sheet1.xml'] || '', shared).join(String.fromCharCode(10));
+            } else {
+              const names = parseZipEntries(buf).map(e => e.name);
+              const wanted = names.filter(n => /\.(txt|md|json|csv|xml|js|kt|java|html|log)$/i.test(n)).slice(0, 20);
+              const r = await extractZipText(buf, wanted);
+              extracted = `ZIP entries (${names.length}): ${names.slice(0, 20).join(', ')}` + String.fromCharCode(10) +
+                wanted.map(n => '--- ' + n + ' ---' + String.fromCharCode(10) + String(r.texts[n] || '')).join(String.fromCharCode(10));
+            }
+            if (!extracted || !extracted.trim()) {
+              lastFileAnalysis = null;
+              if (el) el.textContent = `${file.name}: is file se text nahi mila — scanned/complex document ho sakta hai (advanced parsers/OCR Pending).`;
+              return;
+            }
+            lastFileAnalysis = analyzeTextFile(file.name, extracted.slice(0, 200000));
+            renderFileAnalysis(lastFileAnalysis);
+          } catch (e) {
+            lastFileAnalysis = null;
+            if (el) el.textContent = `${file.name}: parse nahi ho payi. File corrupt ya unsupported encoding ho sakti hai.`;
+          }
+          return;
+        }
+        if (/\.(pptx?|rar|7z|jpg|jpeg|png|gif|mp3|mp4)$/i.test(file.name)) {
           lastFileAnalysis = null;
-          if (el) el.textContent = `${file.name}: ye binary format abhi supported nahi hai. Text file (.txt/.md/.json/.csv/code) select karein — images ke liye neeche Vision picker hai; PDF/DOCX/XLSX/ZIP parsers alag stage mein aayenge.`;
+          if (el) el.textContent = `${file.name}: ye format abhi supported nahi hai. Text/PDF/DOCX/XLSX/ZIP select karein — images ke liye neeche Vision picker hai.`;
           return;
         }
         if (file.size > 200 * 1024) {
