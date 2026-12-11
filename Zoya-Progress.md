@@ -673,3 +673,42 @@ these updates automatically — the files in the repo are the record.
 - This docs-only commit triggers an identical-code CI run; confirm the
   newest run in Actions for the branch head. Device/credential-pending
   items remain as listed in Step B6(7) and Zoya-Status.md.
+
+### Step S1 — Permanent release signing system (keystore + Secrets + Gradle + CI)
+1. Task: fix unstable ephemeral debug signing (root cause from prior
+   investigation: run46/49/50 signers all differed). Never commit secrets.
+2. Changed: generated permanent RSA-2048 release keystore
+   (valid ~27 years) OUTSIDE the repo at ~/zoya-signing/zoya-release.keystore
+   with credentials at ~/zoya-signing/release-credentials.env (chmod 600);
+   public cert SHA-256 4AA4:4871:...:65C2 (full value in Status/CI logs,
+   no passwords printed anywhere). GitHub Secrets set (names only):
+   RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD,
+   RELEASE_KEY_ALIAS (repo shivansht464-dev/zoya-ai).
+   `app/build.gradle`: env-driven `signingConfigs.release` (unsigned local
+   release + warning when env absent; debug builds untouched),
+   versionCode 3->4, versionName 1.2->1.3.
+   CI workflow: decode keystore from Secrets, assembleDebug (preserved),
+   assembleRelease (signed), apksigner verify step, versioned asset
+   Zoya-AI-<versionName>-<versionCode>-run<N>.apk published to zoya-latest
+   with device-untested labelling. `.gitignore` hardened (*.keystore,
+   *.jks, *credentials*.env). New CHANGELOG.md per permanent workflow.
+   Note: first generation attempt failed (openssl missing in Termux,
+   empty password, no keystore created); regenerated with Python
+   secrets — incomplete artifacts were removed, nothing was committed.
+3. Commands: keytool gen/list, `gh secret set/list` (names only),
+   sync check, unit tests, `gradle assembleRelease assembleDebug`
+   with env from local credentials, `apksigner verify --print-certs`.
+4. Results: 47/47 tests pass; BUILD SUCCESSFUL (6m10s local);
+   release APK signer SHA-256 4aa4484771ec35d618f9dda2a0504ac8066e36f647e7de863a94a7620ab965c2
+   — exactly the keystore fingerprint (stable signer proven locally);
+   debug APK still verifies with the pre-existing local debug cert
+   (debug build preserved). CI run/fingerprint comparison appended
+   after push below.
+5. Errors/fixes: openssl-missing first attempt (above); no app-code errors.
+6. Current/next: push, watch CI run, compare CI signer fingerprint to
+   4aa44847...65c2, download versioned release asset and re-verify,
+   final docs commit + report with direct URL (device-untested label).
+7. User action: uninstall any older debug-signed Zoya ONCE (different
+   signer), then install this release; all future releases update in
+   place. Keep ~/zoya-signing credentials backed up securely offline —
+   losing keystore+password means future updates break again.

@@ -41,27 +41,53 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
+      - name: Decode permanent release keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf %s "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
+          test -s "$RUNNER_TEMP/signing/release.keystore"
+      - name: Build debug APK (preserved)
         run: gradle --no-daemon assembleDebug
-      - name: Upload APK artifact
+      - name: Build signed release APK
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/signing/release.keystore
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: gradle --no-daemon assembleRelease
+      - name: Verify release signature (stable signer)
+        run: |
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner -type f | sort | tail -1)
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+      - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Zoya-AI-debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Zoya-AI-release-APK
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
       - name: Prepare versioned APK asset
-        run: cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/Zoya-AI-${GITHUB_RUN_NUMBER}.apk"
+        run: |
+          VERSION_NAME=$(grep -o "versionName '[^']*'" app/build.gradle | head -1 | sed "s/.*'\(.*\)'/\1/")
+          VERSION_CODE=$(grep -o "versionCode [0-9]*" app/build.gradle | head -1 | grep -o "[0-9]*")
+          APK_NAME="Zoya-AI-${VERSION_NAME}-${VERSION_CODE}-run${GITHUB_RUN_NUMBER}.apk"
+          echo "ZOYA_APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/$APK_NAME"
+          echo "Versioned asset: $APK_NAME"
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
           tag_name: zoya-latest
-          name: Zoya AI - Latest APK (Debug)
+          name: Zoya AI - Latest APK (signed release)
           body: |
-            Automatically built debug APK from the zoya-agent-improvements branch.
-            The newest APK is the asset with the highest build number in its filename.
-            This is a debug-signed test build, not a Play Store release.
+            Automatically built SIGNED RELEASE APK from the zoya-agent-improvements branch.
+            Stable release signer (same key every CI run via GitHub Secrets), so future updates install over the previous release WITHOUT uninstalling. Older debug-signed builds used different ephemeral keys: uninstall those ONCE before installing this.
+            Filename contains versionName, versionCode and run number; the highest run number is newest.
+            DEVICE STATUS: NOT YET TESTED by the developer on a physical phone. CI tests and signature verification passed; please test on your phone and report.
             Google Play Protect may still recommend scanning because this app is sideloaded and not distributed through Play.
-          files: app/build/outputs/apk/debug/Zoya-AI-${{ github.run_number }}.apk
+          files: app/build/outputs/apk/release/${{ env.ZOYA_APK_NAME }}
           overwrite_files: false
           make_latest: true

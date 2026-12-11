@@ -451,6 +451,26 @@ class TestSandboxNotificationsB5(unittest.TestCase):
         self.assertIn('id="testNotificationBtn"', INDEX)
 
 
+class TestReleaseSigning(unittest.TestCase):
+    def test_gradle_release_signing_from_env(self):
+        gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+        self.assertIn("signingConfigs", gradle)
+        self.assertIn("RELEASE_KEYSTORE_PATH", gradle)
+        self.assertIn("RELEASE_STORE_PASSWORD", gradle)
+        self.assertIn("signingConfig signingConfigs.release", gradle)
+        self.assertIn("versionCode 4", gradle)
+        self.assertIn("versionName '1.3'", gradle)
+        # No keystore/password material may ever be committed:
+        self.assertNotIn("storePassword '", gradle)
+
+    def test_ci_signed_release_pipeline(self):
+        self.assertIn("assembleRelease", WORKFLOW)
+        self.assertIn("assembleDebug", WORKFLOW)  # debug build preserved
+        self.assertIn("RELEASE_KEYSTORE_BASE64", WORKFLOW)
+        self.assertIn("apksigner", WORKFLOW)
+        self.assertIn("ZOYA_APK_NAME", WORKFLOW)
+
+
 class TestMemoryAndAgentInvariants(unittest.TestCase):
     def test_storage_caps(self):
         self.assertIn("slice(-50)", INDEX)   # chat/memory caps

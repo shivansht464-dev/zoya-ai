@@ -1,0 +1,52 @@
+# Changelog — Zoya AI (branch: zoya-agent-improvements)
+
+Per the permanent workflow: every completed milestone is committed +
+pushed, built, and its tested APK uploaded to GitHub Releases
+(`zoya-latest`) with a versioned filename
+`Zoya-AI-<versionName>-<versionCode>-run<runNumber>.apk` and a direct
+download URL in the progress report. APKs are labelled device-untested
+until verified on a physical phone. Secrets/keystores are never committed.
+
+## Unreleased — Permanent release signing (CI verification pending at commit time)
+
+Completed:
+- Permanent RSA release keystore generated (validity ~27 years); its
+  public SHA-256 fingerprint is recorded in Zoya-Progress.md. Private
+  key + passwords stored ONLY in GitHub Secrets
+  (`RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`,
+  `RELEASE_KEY_PASSWORD`, `RELEASE_KEY_ALIAS`) and in a local
+  credentials backup outside the repo (`~/zoya-signing/`, chmod 600).
+- `app/build.gradle`: conditional `signingConfigs.release` from env
+  vars; debug builds unchanged. versionCode 3→4, versionName 1.2→1.3.
+- CI: decode keystore from Secrets → `assembleDebug` (preserved) →
+  `assembleRelease` (signed) → `apksigner verify --print-certs` →
+  upload artifact + publish versioned release asset.
+- Root cause this fixes: every CI debug APK previously had a different
+  ephemeral debug signer, so updates always failed with
+  "App not installed" unless the old app was uninstalled first.
+  Users must uninstall any older debug-signed build ONCE; releases
+  from this milestone onward update in place.
+
+Pending:
+- Confirm CI run is green and its signer fingerprint equals the local
+  release fingerprint (appended after push).
+- On-phone install/update test by the user (device-untested label
+  remains until then).
+
+## Previous milestones (see Zoya-Progress.md for detail)
+
+- JARVIS J1–J4: YouTube playback bridge (Hindi/Hinglish), WhatsApp
+  prefill-send with confirmation, direct ACTION_CALL calls,
+  Jarvis/Neelima modes + Neelima voice priority.
+- Advanced A1–A4: architecture doc, Master Agent registries/routing,
+  memory v2 + tasks + outcomes loop, multi-result research, text files.
+- Continuation B1–B5: streaming responses, vision, ZIP/DOCX/XLSX/
+  PDF-basic parsers, Android Calendar, JS coding sandbox,
+  notifications, duplicate-call guard.
+- Still pending across milestones: on-device verification of voice/
+  YouTube/WhatsApp/call/calendar/notification/sandbox/vision/file
+  flows; Gemini/OpenAI live calls with the user's own key; Khushi or
+  other external TTS comparison (no endpoint/pricing available);
+  scanned/complex/encrypted document parsers + dedicated OCR;
+  full-project coding workspace; encrypted-at-rest activation
+  (key-recovery UX decision); smart-home; backend key proxy.

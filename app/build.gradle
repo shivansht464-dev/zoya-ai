@@ -11,12 +11,30 @@ android {
         applicationId 'com.zoya.ai'
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName '1.2'
+        versionCode 4
+        versionName '1.3'
+    }
+
+    // Permanent release signing: credentials come ONLY from environment
+    // variables (GitHub Actions Secrets in CI, ~/zoya-signing locally).
+    // Never commit a keystore or passwords. Without RELEASE_KEYSTORE_PATH
+    // the release build stays unsigned (local only); debug builds are
+    // unaffected and keep working with the default debug key.
+    signingConfigs {
+        release {
+            def keystorePath = System.getenv('RELEASE_KEYSTORE_PATH')
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('RELEASE_STORE_PASSWORD') ?: ''
+                keyAlias System.getenv('RELEASE_KEY_ALIAS') ?: 'zoya-release'
+                keyPassword System.getenv('RELEASE_KEY_PASSWORD') ?: (System.getenv('RELEASE_STORE_PASSWORD') ?: '')
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             minifyEnabled false
         }
     }
@@ -28,6 +46,10 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+}
+
+if (!System.getenv('RELEASE_KEYSTORE_PATH')) {
+    logger.warn('RELEASE_KEYSTORE_PATH not set: release APK will be UNSIGNED locally. CI sets it from GitHub Secrets (stable signer).')
 }
 
 // Single source of truth: the web app lives at the repository root.
