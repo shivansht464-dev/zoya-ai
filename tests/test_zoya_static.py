@@ -333,21 +333,17 @@ class TestJarvisWhatsAppAndCalls(unittest.TestCase):
         self.assertIn("window.ZoyaNativeVoice.callPhone(dialNumber)", INDEX)
 
 
-class TestJarvisNeelimaModes(unittest.TestCase):
-    def test_two_modes_same_pipeline(self):
-        self.assertIn('id="setAssistantMode"', INDEX)
-        self.assertIn("assistantMode", INDEX)
+class TestSingleZoyaIdentity(unittest.TestCase):
+    def test_no_legacy_mode_selector_or_mode_state(self):
+        self.assertNotIn('id="setAssistantMode"', INDEX)
+        self.assertNotIn("assistantMode", INDEX)
         self.assertIn("getEffectiveVoiceStyle", INDEX)
         self.assertIn("getModePromptSuffix", INDEX)
-        # Both modes route through the same callCloudAi/handleCommand path:
+        # One assistant pipeline remains; no selectable Jarvis/Neelima modes.
         self.assertIn("async function callCloudAi", INDEX)
         self.assertIn("async function handleCommand", INDEX)
-
-    def test_neelima_voice_priority(self):
-        self.assertIn("neelima", INDEX.lower())
-        self.assertIn("neelima", KOTLIN.lower())
-        self.assertIn("score += 80", INDEX)
-        self.assertIn('score += 80', KOTLIN)
+        self.assertNotIn("Neelima Mode", INDEX)
+        self.assertNotIn("Jarvis Mode", INDEX)
 
 
 class TestAdvancedMasterBrain(unittest.TestCase):
