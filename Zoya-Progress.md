@@ -299,3 +299,47 @@ these updates automatically — the files in the repo are the record.
   `zoya-agent-improvements` triggers GitHub Actions; run result/APK link
   recorded after verification in Step 7 entry below. On-device checks
   remain explicitly unverified until run on a phone.
+
+---
+
+## JARVIS Critical Functionality & Voice Fix (new task, started after Stage 8)
+
+### Step J0 — Inspection + bug list (no code changed yet in this step)
+1. Task: inspect current repo/architecture; understand Jarvis/Neelima,
+   Master Agent, YouTube, WhatsApp, calls, TTS before changing anything.
+2. Inspected: `index.html` command routing (`tryLocalCommand`,
+   `findContact`, `speakText`/`pickVoice`), `MainActivity.kt` bridges,
+   `AndroidManifest.xml`, tests/grep for jarvis/neelima/master agent
+   (zero matches in repo), `adb devices` (no device attached).
+3. Bugs found (evidence):
+   - B1 Modes: no Jarvis/Neelima two-mode system and no named Master
+     Agent exist; there is one Zoya pipeline (`handleCommand` +
+     `callCloudAi(mode)`). Fix plan: additive Jarvis/Neelima mode layer
+     over the same pipeline (no rewrite, Zoya settings preserved).
+   - B2 YouTube: `open YouTube` only opens `https://m.youtube.com`
+     homepage (urlMap); no search-to-video playback, no Hindi/Hinglish
+     "play karo/chalao" parsing, no intent to the YouTube app, no result
+     verification callback. Searches can open; selected video playback
+     is not ensured (device verification will remain Pending).
+   - B3 WhatsApp: handler opens `wa.me/<digits>` with NO message text
+     (stops after opening chat), no "ko whatsapp par bhejo: msg"
+     parsing, no country-code normalization (10-digit Indian numbers
+     stay national, short placeholder numbers like 112 produce broken
+     wa.me links), contact cards use raw digits.
+   - B4 Calls: only `tel:` link buttons (dialer); no `ACTION_CALL`,
+     no CALL_PHONE permission in manifest, no runtime permission
+     handling, parser misses "... par call karo" phrasing.
+   - B5 Voice: feminine selection is name-heuristic only; no Neelima
+     token/priority, pitch 1.08 is a blunt adjustment; no engine-level
+     evaluation beyond `ttsStatus()` counts/names (now extended S7).
+     Actual voices/engines on the user's phone remain uninspected
+     (no device here) — diagnostic instrumentation exists.
+4. Commands: grep for jarvis/neelima/master/youtube/wa.me/tel/ACTION_CALL,
+   read `tryLocalCommand` call/whatsapp/open sections, `adb devices`.
+5. Results: bugs B1–B5 confirmed in code (see line refs in step above).
+6. Errors/fixes: none yet; pre-change backup of index.html/MainActivity/
+   Manifest/tests/progress/status saved outside repo.
+7. Current/next: Stage J1 YouTube bridge + Hindi/Hinglish parsing.
+8. User action: Pending — real-device tests for playback/call/WhatsApp
+   sending and voice quality; none of these will be claimed fixed from
+   build/static tests alone.
