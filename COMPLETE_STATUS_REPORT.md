@@ -414,3 +414,33 @@ call connecting after tap+permission, WhatsApp/SMS send taps.
   callback toast/message, and the outcomes log (intent+success only).
   This docs commit triggers an identical-code CI run (newest run
   number asset) — confirm in Actions list.
+
+## Single-Zoya identity + action-safety fixes (post-audit addendum)
+
+- App code now contains no Jarvis/Neelima persona mode or switch:
+  `grep -in "jarvis|neelima|assistantMode"` over `index.html`,
+  `MainActivity.kt`, `YoutubeResolver.kt` → zero hits (voice-name
+  scoring tokens and the dead mode-suffix helper removed; historical
+  docs/test-class names are records, not app modes). The single
+  assistant is Zoya; voice style remains a plain setting.
+- Safety bug fixed: default contact `Mom → 112` removed (calling
+  "Mummy/Mom" on a fresh install would have dialled emergency 112).
+  Only Emergency Helpline 112 remains preset; personal contacts must
+  be added by the user with real numbers. Existing stored contacts
+  on user devices are unaffected.
+- YouTube: benignphrasing parse + watch-intent playback attempt from
+  the previous fix remain; added a 12s JS watchdog — if the native
+  callback never answers, the failure is logged
+  (`[ZoyaAction] ... callback timeout`), recorded as a failed
+  youtube outcome, and surfaced in chat with the search fallback
+  link instead of silently stopping after the spoken reply.
+- Calls require the in-chat confirmation tap before ACTION_CALL
+  (permission prompt at tap time); WhatsApp/SMS prepare messages for
+  review + user Send tap. Nothing is sent/dialled silently.
+- Verification (this change): sync --check OK; python suite 52/52
+  (incl. executed findContact Mummy→Mom + normalize/parse cases);
+  JVM testDebugUnitTest + Kotlin compile BUILD SUCCESSFUL; local
+  assembleDebug + signed assembleRelease BUILD SUCCESSFUL, release
+  signer 4aa44847...65c2 unchanged, debug cert unchanged.
+  CI evidence appended after push. Physical-phone tests (voice
+  recognition, playback start, call connect, sends) remain Pending.

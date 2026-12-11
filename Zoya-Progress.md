@@ -810,3 +810,30 @@ these updates automatically — the files in the repo are the record.
   release, ZIP OK, v2 valid same signer, packaged code present.
 - URL: https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-5-run71.apk
 - Phone verification (playback/call/sends) still Pending user test.
+
+### Step D1 — Single Zoya identity, safe defaults, YouTube watchdog
+1. Task: remove all Jarvis/Neelima modes/switches (single Zoya AI);
+   real YouTube playback attempt with real errors; WhatsApp/call
+   confirmation flows; Hindi parsing + Gemini flow check; tests +
+   debug APK after changes.
+2. Inspected: HEAD 5941fe9 clean; baseline 51/51 tests; app-code grep
+   found only neelima token scoring (JS+Kotlin), a dead
+   getModePromptSuffix stub, jarvis keyword in categorizeMemory, and
+   default contact Mom=112.
+3. Changed: removed those remnants (app code grep now zero hits for
+   jarvis/neelima/assistantMode); defaultContacts keeps only
+   Emergency Helpline 112 (Mom must be user-added with real number);
+   YouTube handler gains 12s callback watchdog (timeout = logged
+   failure + outcome + fallback message); test classes renamed,
+   single-identity/watchdog/default-safety assertions added.
+   Backup: zoya-backup-single (outside repo).
+4. Commands/results: sync OK; python 52/52 OK; testDebugUnitTest +
+   compileDebugKotlin BUILD SUCCESSFUL; assembleDebug BUILD
+   SUCCESSFUL (app-debug.apk); signed assembleRelease BUILD
+   SUCCESSFUL, signer 4aa44847...65c2 stable, debug cert preserved.
+   Interrupted first build attempt was re-run to completion here.
+5. Errors/fixes: Mom=112 emergency-dial safety bug (above); silent
+   YouTube hang bug (watchdog). No test/build failures remain.
+6. Current/next: commit+push, CI verify, download asset, final report.
+7. User action: Pending phone tests (voice, playback, call, sends);
+   add real Mom/Mummy contact number before call testing.

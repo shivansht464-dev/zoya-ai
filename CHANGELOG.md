@@ -7,6 +7,16 @@ pushed, built, and its tested APK uploaded to GitHub Releases
 download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
+## Single-Zoya identity + action safety (CI verification appended in COMPLETE_STATUS_REPORT.md)
+
+Completed:
+- Removed remaining Jarvis/Neelima app-code remnants (voice token,
+  dead mode-suffix helper, categorize keyword); single Zoya AI only.
+- Removed fake default Mom=112 contact (only Emergency 112 preset).
+- YouTube native-callback 12s watchdog: timeouts now log/record/
+  surface real failures instead of silently stopping after speech.
+Pending: on-phone voice/playback/call/send tests.
+
 ## Action execution fix — verified YouTube playback intent, real error logging, deferred outcomes (CI verification appended in COMPLETE_STATUS_REPORT.md)
 
 Completed:

@@ -476,8 +476,10 @@
         }
       ];
 
+      // No fake personal numbers: the old default "Mom = 112" could have
+      // placed an emergency call. Personal contacts must be added by the
+      // user with their real numbers; only the emergency helpline is preset.
       const defaultContacts = [
-        { id: 'c_1', name: 'Mom', phone: '112', isEmergency: true },
         { id: 'c_2', name: 'Emergency Helpline', phone: '112', isEmergency: true }
       ];
 
@@ -1030,10 +1032,6 @@
         return settings.voiceStyle || 'feminine';
       }
 
-      function getModePromptSuffix() {
-        return '';
-      }
-
       function pickVoice(langCode) {
         if (!availableVoices.length) loadVoices();
         if (!availableVoices.length) return null;
@@ -1051,7 +1049,6 @@
           else if (lang.startsWith('en')) score += 5;
           const name = (voice.name || '').toLowerCase();
           if (getEffectiveVoiceStyle() === 'feminine') {
-            if (name.includes('neelima')) score += 80;
             if (/female|fem|woman|girl|salli|jenny|aria|hia|priya|heera|kajal|zira/i.test(name)) score += 40;
             if (/-(a|c|e)$/.test(name)) score += 10;
           }
@@ -1417,7 +1414,7 @@
       }
       function categorizeMemory(text) {
         const t = String(text || '').toLowerCase();
-        if (/(project|github|code|bug|app|website|zoya|jarvis)/.test(t)) return 'project';
+        if (/(project|github|code|bug|app|website|zoya)/.test(t)) return 'project';
         if (/(pasand|prefer|hamesha|always|chahiye|language|hindi|hinglish)/.test(t)) return 'preference';
         if (/(task|kaam|kal karna|tomorrow|pending|reminder)/.test(t)) return 'task';
         if (/(mera naam|my name|boss|rehta hoon|rehti hoon|live in|phone number)/.test(t)) return 'fact';
@@ -2010,7 +2007,9 @@
         if (ytQuery) {
           const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQuery)}`;
           if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.playYoutube === 'function') {
+            let ytAnswered = false;
             window.onZoyaYoutubeResult = (ok, message) => {
+              ytAnswered = true;
               // Real verification comes from the native callback, not from
               // this spoken reply: record outcome only now, log failures.
               recordTaskOutcome('youtube', Boolean(ok));
@@ -2021,7 +2020,20 @@
               showToast(message || (ok ? 'YouTube khul raha hai…' : 'YouTube nahi khul paya — neeche search tap karein.'));
             };
             try { window.ZoyaNativeVoice.playYoutube(ytQuery); }
-            catch (e) { console.error('[ZoyaAction] YouTube bridge error:', e); showToast('YouTube service start nahi ho payi.'); }
+            catch (e) {
+              ytAnswered = true;
+              recordTaskOutcome('youtube', false);
+              console.error('[ZoyaAction] YouTube bridge error:', e);
+              showToast('YouTube service start nahi ho payi.');
+            }
+            setTimeout(() => {
+              if (!ytAnswered) {
+                ytAnswered = true;
+                console.error('[ZoyaAction] YouTube bridge callback timeout (12s) query:', ytQuery);
+                recordTaskOutcome('youtube', false);
+                addMessage('YouTube action ka jawab nahi aaya (12s timeout) — neeche search link tap karke kholein.', false, 'YouTube Error', ytSearchUrl, 'YouTube search kholein');
+              }
+            }, 12000);
             return {
               handled: true,
               reply: `YouTube par "${ytQuery}" chalane ki koshish kar rahi hoon… (result confirm karke bataungi)`,
@@ -2241,7 +2253,6 @@ Optionally append ONE tag at the end if needed:
         const learningContext = getLearningContext(prompt);
         const masterPlan = classifyTask(prompt);
         const sysPrompt = (mode === 'agent' ? agentPrompt : chatPrompt)
-          + getModePromptSuffix()
           + (mode === 'agent' ? String.fromCharCode(10) + 'Master Agent routing: intent=' + masterPlan.intent + '; delegated agents=' + masterPlan.agents.join(', ') + '; allowed tools=' + masterPlan.tools.join(', ') + '. Use only these tools, ask user when confirmation is required, and verify each result.' : '')
           + (learningContext ? '\\n\\n' + learningContext : '');
 

@@ -3,7 +3,7 @@
 - Branch: `zoya-agent-improvements` only. `main` untouched, PR not merged.
 - HEAD: JARVIS J0-J4 + Advanced A1-A4 + Continuation B1-B6 (see
   Zoya-Progress.md for step log and commit SHAs).
-- Current task: complete — action-execution fix CI run 71 success, signed vc5 APK published.
+- Current task: Single-Zoya + safety fixes committed locally (52/52 tests, debug+signed builds verified); CI after push.
 - APK (run 71, signed): https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-5-run71.apk
 - Implemented+tested (automated): single-source assets; Gemini model
   fallback + streaming (Gemini SSE/OpenAI stream, non-stream fallback);

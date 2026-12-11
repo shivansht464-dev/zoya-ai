@@ -188,7 +188,7 @@ class TestVoiceScreenStage6(unittest.TestCase):
         self.assertIn("Pending", progress)
 
 
-class TestJarvisParsersAndYoutube(unittest.TestCase):
+class TestVoiceParsersAndYoutube(unittest.TestCase):
     def test_pure_parsers_behaviour(self):
         start = INDEX.index("// ===PURE-TESTABLE-START===")
         end = INDEX.index("// ===PURE-TESTABLE-END===")
@@ -333,7 +333,7 @@ assert.strictEqual(parseCalendarCommand('hello'), null);
         self.assertIn("parseYoutubeCommand", INDEX)
 
 
-class TestJarvisWhatsAppAndCalls(unittest.TestCase):
+class TestWhatsAppAndCalls(unittest.TestCase):
     def test_whatsapp_message_prefill_and_normalization(self):
         self.assertIn("parseWhatsAppCommand(raw)", INDEX)
         self.assertIn("?text=${encodeURIComponent(waParsed.message)}", INDEX)
@@ -356,6 +356,11 @@ class TestJarvisWhatsAppAndCalls(unittest.TestCase):
         self.assertIn("sms.prepare", INDEX)
         self.assertIn("Review SMS in Messaging app", INDEX)
         self.assertIn("?body=${encodeURIComponent(smsParsed.message)}", INDEX)
+
+    def test_youtube_callback_watchdog_and_safe_defaults(self):
+        self.assertIn("ytAnswered", INDEX)
+        self.assertIn("callback timeout (12s)", INDEX)
+        self.assertNotIn("{ id: 'c_1', name: 'Mom', phone: '112'", INDEX)
 
     def test_youtube_open_only_and_central_normalization(self):
         self.assertIn("const text = normalizeVoiceCommand(String(rawText", INDEX)
@@ -389,7 +394,11 @@ class TestSingleZoyaIdentity(unittest.TestCase):
         self.assertNotIn('id="setAssistantMode"', INDEX)
         self.assertNotIn("assistantMode", INDEX)
         self.assertIn("getEffectiveVoiceStyle", INDEX)
-        self.assertIn("getModePromptSuffix", INDEX)
+        self.assertNotIn("getModePromptSuffix", INDEX)
+        self.assertNotIn("neelima", INDEX.lower())
+        self.assertNotIn("jarvis", INDEX.lower())
+        self.assertNotIn("neelima", KOTLIN.lower())
+        self.assertNotIn("jarvis", KOTLIN.lower())
         # One assistant pipeline remains; no selectable Jarvis/Neelima modes.
         self.assertIn("async function callCloudAi", INDEX)
         self.assertIn("async function handleCommand", INDEX)
