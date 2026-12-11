@@ -12,7 +12,7 @@
   pitch/rate; latency measurement shown on voice screen; TTS engine/
   voice inspection (`ttsStatus`); agent plan verification, ranked memory
   retrieval, memory edit/export, feedback context.
-- Current task: JARVIS J1-J4 done in code (device tests Pending). Advanced A1 done (architecture + Master registries); A2 memory/tasks next.
+- Current task: JARVIS J1-J4 done in code (device tests Pending). Advanced A1-A2 done (registries, memory v2, tasks, outcomes); A3 research/files next.
 - Previous ZIP/Zoya work remains at run 46 above; no main/PR merge.
 - Last verified: unit tests 27/27 pass; `node --check` pass; local
   `assembleDebug` BUILD SUCCESSFUL; **GitHub Actions run 48736203420

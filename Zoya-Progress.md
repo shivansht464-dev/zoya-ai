@@ -459,3 +459,27 @@ these updates automatically — the files in the repo are the record.
    block with correctly nested markup before testing.
 6. Current/next: A2 memory v2 + tasks + outcomes (Phases 3/4/9-local).
 7. User action: none now; device/credential pendings unchanged.
+
+### Step A2 — Memory v2 + tasks + outcomes learning loop (Phases 3/4/9-local)
+1. Task: persistent memory categories/search/correction, unfinished-task
+   tracking, error/solution outcome history feeding future prompts.
+2. Changed: `index.html` (+asset): `categorizeMemory()` (preference/
+   project/task/fact/general) stored on save/edit and shown in memory
+   list + learning context; "memory search <q>" / "memory me <q>
+   dhundho" command; Tasks store (`zoya_tasks_v1`, cap 100) with
+   pure `parseTaskCommand` + commands (task add/list/done N/delete N),
+   Settings Tasks card + render; outcomes audit log
+   (`zoya_task_outcomes_v1`, intent+success only, cap 50) recorded for
+   local-tool/cloud/agent success+failure, summarized by pure
+   `summarizeOutcomes()` into future prompts (avoid failed approaches),
+   Clear Outcome History button. No production code is auto-modified
+   by this loop (explicitly user/CI controlled). Encryption at rest
+   remains NOT implemented (documented in ARCHITECTURE.md §5) — secrets
+   are rejected from memory/tasks; localStorage is unencrypted.
+3. Commands: sync script, unit tests (Node pure behaviour).
+4. Results: 38/38 tests pass after fixing one real bug found by tests:
+   "mere tasks dikhao" phrase was missing from the list regex
+   (test caught it; phrase added, re-ran green).
+5. Errors/fixes: above regex gap fixed + retest pass.
+6. Current/next: A3 research multi-source + file intelligence (text).
+7. User action: none now; device pendings unchanged.

@@ -337,11 +337,21 @@
         <button id="clearMemoryBtn" type="button" class="w-full py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs">Delete All Saved Memories</button>
       </div>
 
+      <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
+        <h3 class="text-sm font-bold text-white">Tasks (Personal Assistant)</h3>
+        <p class="text-[11px] text-slate-400">Unfinished tasks yahan save hote hain. Voice se bhi: "task add ...", "mere tasks dikhao", "task done 1". Reminder ke liye "timer" command use karein.</p>
+        <input id="taskInput" type="text" maxlength="200" placeholder="Example: Kal report bhejwana hai" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none" />
+        <button id="addTaskBtn" type="button" class="w-full py-2 rounded-xl bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Add Task</button>
+        <div id="taskList" class="space-y-1.5"></div>
+        <button id="clearDoneTasksBtn" type="button" class="w-full py-2 rounded-xl bg-[#132035] border border-slate-700 text-slate-300 text-xs">Clear Done Tasks</button>
+      </div>
+
       <div class="space-y-2 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
         <h3 class="text-sm font-bold text-white">Feedback Learning</h3>
         <p class="text-[11px] text-slate-400">Har jawab par Helpful / Not helpful dabakar Zoya ko apni pasand samjha sakte hain. Feedback isi device par save hota hai; model training nahi hoti.</p>
         <p id="feedbackStats" class="text-xs text-cyan-200">Abhi koi feedback nahi.</p>
         <button id="clearFeedbackBtn" type="button" class="w-full py-2 rounded-xl bg-[#132035] border border-slate-700 text-slate-300 text-xs">Clear Feedback History</button>
+        <button id="clearOutcomesBtn" type="button" class="w-full py-2 rounded-xl bg-[#132035] border border-slate-700 text-slate-300 text-xs">Clear Task Outcome History</button>
       </div>
     </section>
 
@@ -408,6 +418,8 @@
       const STORAGE_CHAT = 'zoya_web_chat_v1';
       const STORAGE_MEMORY = 'zoya_web_memory_v1';
       const STORAGE_FEEDBACK = 'zoya_web_feedback_v1';
+      const STORAGE_TASKS = 'zoya_tasks_v1';
+      const STORAGE_OUTCOMES = 'zoya_task_outcomes_v1';
 
       const defaultSettings = {
         assistantName: 'Zoya',
@@ -468,6 +480,12 @@
       if (!Array.isArray(savedMemory)) savedMemory = [];
       savedMemory = savedMemory.filter(item => item && typeof item.text === 'string').slice(-50);
       let editingMemoryId = null;
+      let tasks = safeRead(STORAGE_TASKS, []);
+      if (!Array.isArray(tasks)) tasks = [];
+      tasks = tasks.filter(item => item && typeof item.text === 'string').slice(-100);
+      let taskOutcomes = safeRead(STORAGE_OUTCOMES, []);
+      if (!Array.isArray(taskOutcomes)) taskOutcomes = [];
+      taskOutcomes = taskOutcomes.filter(item => item && typeof item.intent === 'string' && typeof item.success === 'boolean').slice(-50);
       let feedbackRecords = safeRead(STORAGE_FEEDBACK, []);
       if (!Array.isArray(feedbackRecords)) feedbackRecords = [];
       feedbackRecords = feedbackRecords.filter(item => item && (item.rating === 'helpful' || item.rating === 'not_helpful')).slice(-40);
@@ -498,16 +516,65 @@
         if (saveBtn) saveBtn.textContent = 'Save Memory';
         if (editing) {
           editing.text = clean;
+          editing.category = categorizeMemory(clean);
           editing.updatedAt = Date.now();
         } else {
           const existing = savedMemory.find(item => item.text.toLowerCase() === clean.toLowerCase());
           if (existing) existing.updatedAt = Date.now();
-          else savedMemory.push({ id: 'mem_' + Date.now(), text: clean, createdAt: Date.now(), updatedAt: Date.now() });
+          else savedMemory.push({ id: 'mem_' + Date.now(), text: clean, category: categorizeMemory(clean), createdAt: Date.now(), updatedAt: Date.now() });
         }
         savedMemory = savedMemory.slice(-50);
         safeWrite(STORAGE_MEMORY, savedMemory);
         renderMemoryList();
         return true;
+      }
+
+      function saveTasks() { safeWrite(STORAGE_TASKS, tasks); }
+
+      function addTask(text) {
+        const clean = String(text || '').trim().slice(0, 200);
+        if (!clean) return false;
+        if (looksLikeSecret(clean)) {
+          showToast('Security ke liye password/PIN/OTP/API key task mein save nahi hoga.');
+          return false;
+        }
+        tasks.push({ id: 'task_' + Date.now(), text: clean, done: false, createdAt: Date.now() });
+        tasks = tasks.slice(-100);
+        saveTasks();
+        renderTasks();
+        return true;
+      }
+
+      function renderTasks() {
+        const list = document.getElementById('taskList');
+        if (!list) return;
+        list.replaceChildren();
+        if (!tasks.length) {
+          const empty = document.createElement('p');
+          empty.className = 'text-xs text-slate-500';
+          empty.textContent = 'Abhi koi task nahi hai. "task add <kaam>" bolkar ya upar se add karein.';
+          list.appendChild(empty);
+          return;
+        }
+        let pendingNo = 0;
+        tasks.forEach(task => {
+          const row = document.createElement('p');
+          row.className = 'text-xs ' + (task.done ? 'text-slate-500 line-through' : 'text-slate-200');
+          if (task.done) {
+            row.textContent = '✓ ' + task.text;
+          } else {
+            pendingNo += 1;
+            row.textContent = pendingNo + '. ' + task.text;
+          }
+          list.appendChild(row);
+        });
+      }
+
+      function recordTaskOutcome(intent, success) {
+        // Audit/learning log: intent + success only, never message content.
+        taskOutcomes.push({ intent: String(intent || 'task'), success: Boolean(success), at: Date.now() });
+        taskOutcomes = taskOutcomes.slice(-50);
+        safeWrite(STORAGE_OUTCOMES, taskOutcomes);
       }
 
       function renderMemoryList() {
@@ -548,7 +615,10 @@
             safeWrite(STORAGE_MEMORY, savedMemory);
             renderMemoryList();
           });
-          row.append(label, edit, remove);
+          const cat = document.createElement('span');
+          cat.className = 'text-[10px] text-cyan-300 shrink-0';
+          cat.textContent = '[' + (item.category || 'general') + ']';
+          row.append(label, cat, edit, remove);
           list.appendChild(row);
         });
       }
@@ -616,11 +686,14 @@
           .slice(0, 10)
           .map(entry => entry.item);
         const selected = scored.length ? scored : savedMemory.slice(-5);
-        const memory = selected.map(item => '- ' + item.text).join('\\n');
+        const memory = selected.map(item => '- [' + (item.category || 'general') + '] ' + item.text).join('\\n');
         const good = feedbackRecords.filter(item => item.rating === 'helpful').length;
         const bad = feedbackRecords.filter(item => item.rating === 'not_helpful').length;
+        const outcomeSummary = summarizeOutcomes(taskOutcomes);
+        const failedIntents = Object.entries(outcomeSummary.byIntent).filter(([, v]) => v.failed > 0).map(([k]) => k);
         return [
           memory ? 'User-approved saved memories:\\n' + memory : '',
+          outcomeSummary.total ? `Recent task outcomes: ${outcomeSummary.total - outcomeSummary.failed} succeeded, ${outcomeSummary.failed} failed${failedIntents.length ? ' (failed intents: ' + failedIntents.join(', ') + ')' : ''}. Avoid repeating failed approaches; when a tool has failed before, explain and suggest an alternative.` : '',
           feedbackRecords.length ? `User feedback so far: ${good} helpful and ${bad} not helpful ratings. Adapt clarity, tone and usefulness; do not claim model training.` : ''
         ].filter(Boolean).join('\\n\\n');
       }
@@ -1255,12 +1328,47 @@
         if (/^(?:remember|yaad|forget|bhool|memory|show.*memory|meri.*(?:memory|yaad))/i.test(s)) {
           return done('memory', ['orchestrator', 'memory'], ['memory.manage']);
         }
+        if (parseTaskCommand(s) !== null) return done('task', ['orchestrator', 'memory'], ['task.manage']);
         if (/^(?:agent|plan this|zoya agent)/i.test(s) || /\b(step by step plan|khud plan banao|agent mode mein)\b/i.test(s)) {
           return done('plan', ['orchestrator', 'planning', 'research'], ['llm.plan']);
         }
         if (/^(?:search|google|wiki|kya hai)\b/i.test(s)) return done('research', ['orchestrator', 'research'], ['web.search']);
         if (/\b(timer|battery|vibrate|samay|kitne baje)\b/i.test(s)) return done('device', ['orchestrator', 'automation'], ['device.local']);
         return done('chat', ['orchestrator'], ['llm.chat']);
+      }
+      function categorizeMemory(text) {
+        const t = String(text || '').toLowerCase();
+        if (/(project|github|code|bug|app|website|zoya|jarvis)/.test(t)) return 'project';
+        if (/(pasand|prefer|hamesha|always|chahiye|language|hindi|hinglish)/.test(t)) return 'preference';
+        if (/(task|kaam|kal karna|tomorrow|pending|reminder)/.test(t)) return 'task';
+        if (/(mera naam|my name|boss|rehta hoon|rehti hoon|live in|phone number)/.test(t)) return 'fact';
+        return 'general';
+      }
+
+      function parseTaskCommand(rawText) {
+        const s = String(rawText || '').trim();
+        let m;
+        if ((m = s.match(/^(?:task add|add task|task banao)\s*[:,-]?\s*(.+)$/i))) {
+          return { action: 'add', text: m[1].trim() };
+        }
+        if ((m = s.match(/^task done\s+(\d+)$/i))) return { action: 'done', index: parseInt(m[1], 10) };
+        if ((m = s.match(/^task delete\s+(\d+)$/i))) return { action: 'delete', index: parseInt(m[1], 10) };
+        if (/^(?:mere tasks dikhao|mere tasks|tasks dikhao|show tasks|pending tasks|task list)$/i.test(s)) return { action: 'list' };
+        return null;
+      }
+
+      function summarizeOutcomes(outcomes) {
+        const list = Array.isArray(outcomes) ? outcomes : [];
+        const byIntent = {};
+        let failed = 0;
+        list.forEach(item => {
+          if (!item || typeof item.success !== 'boolean') return;
+          const key = String(item.intent || 'task');
+          byIntent[key] = byIntent[key] || { total: 0, failed: 0 };
+          byIntent[key].total += 1;
+          if (!item.success) { failed += 1; byIntent[key].failed += 1; }
+        });
+        return { total: list.length, failed, byIntent };
       }
       // ===PURE-TESTABLE-END===
 
@@ -1682,6 +1790,23 @@ Optionally append ONE tag at the end if needed:
           setOrbState('IDLE');
           return;
         }
+        let memQuery = null;
+        let memMatch;
+        if ((memMatch = text.match(/^memory search\s*[:,-]?\s*(.+)$/i))) memQuery = memMatch[1];
+        else if ((memMatch = text.match(/^(?:meri\s+)?memory\s+me\s+(.+?)\s+dhundho$/i))) memQuery = memMatch[1];
+        if (memQuery) {
+          const q = memQuery.trim().toLowerCase();
+          const hits = savedMemory.filter(item => item.text.toLowerCase().includes(q));
+          const reply = hits.length
+            ? 'Memory search results:' + String.fromCharCode(10) + hits.map((item, i) => (i + 1) + '. [' + (item.category || 'general') + '] ' + item.text).join(String.fromCharCode(10))
+            : '"' + memQuery + '" se koi saved memory nahi mili.';
+          addMessage(reply, false, 'Zoya Memory • Search');
+          rememberChat(false, reply);
+          speakText(reply);
+          setOrbState('IDLE');
+          return;
+        }
+
         const forgetMatch = text.match(/^(?:forget|bhool jao|memory se hatao)\\s*(.*)$/i);
         if (forgetMatch) {
           const query = forgetMatch[1].trim().toLowerCase();
@@ -1698,6 +1823,40 @@ Optionally append ONE tag at the end if needed:
           renderMemoryList();
           const reply = before === savedMemory.length ? 'Is naam se koi saved memory nahi mili.' : 'Matching saved memory delete kar di.';
           addMessage(reply, false, 'Zoya Memory');
+          rememberChat(false, reply);
+          speakText(reply);
+          setOrbState('IDLE');
+          return;
+        }
+
+        const taskCmd = parseTaskCommand(text);
+        if (taskCmd) {
+          let reply = '';
+          if (taskCmd.action === 'add') {
+            reply = addTask(taskCmd.text) ? 'Task add ho gaya: ' + taskCmd.text : 'Task save nahi ho paya. Secret-like ya khaali text save nahi hota.';
+          } else if (taskCmd.action === 'list') {
+            const pending = tasks.filter(t => !t.done);
+            reply = tasks.length
+              ? (pending.length ? 'Pending tasks:\n' + pending.map((t, i) => (i + 1) + '. ' + t.text).join('\n') : 'Koi pending task nahi hai. Sab done!')
+              : 'Abhi koi task nahi hai. "task add <kaam>" se add karein.';
+          } else if (taskCmd.action === 'done' || taskCmd.action === 'delete') {
+            const pending = tasks.filter(t => !t.done);
+            const target = pending[taskCmd.index - 1];
+            if (!target) {
+              reply = 'Us number ka koi pending task nahi hai. "mere tasks dikhao" se list dekhein.';
+            } else if (taskCmd.action === 'done') {
+              target.done = true;
+              saveTasks();
+              renderTasks();
+              reply = 'Task done mark ho gaya: ' + target.text;
+            } else {
+              tasks = tasks.filter(t => t.id !== target.id);
+              saveTasks();
+              renderTasks();
+              reply = 'Task delete ho gaya: ' + target.text;
+            }
+          }
+          addMessage(reply, false, 'Zoya Tasks');
           rememberChat(false, reply);
           speakText(reply);
           setOrbState('IDLE');
@@ -1751,11 +1910,13 @@ Optionally append ONE tag at the end if needed:
             const verifiedPlan = plan + planNote;
             addMessage(verifiedPlan, false, `Zoya Agent • Planner (${planSummary.steps} steps)`);
             rememberChat(false, verifiedPlan);
+            recordTaskOutcome('plan', true);
             speakText(verifiedPlan);
           } catch (err) {
             const reply = 'Agent planning abhi nahi chal payi. Connection aur API key check karein.';
             addMessage(reply, false, 'Agent Error');
             rememberChat(false, reply);
+            recordTaskOutcome('plan', false);
             speakText(reply);
           }
           return;
@@ -1776,6 +1937,7 @@ Optionally append ONE tag at the end if needed:
         // 2. Local Intents
         const local = await tryLocalCommand(text);
         if (local.handled) {
+          recordTaskOutcome(classifyTask(text).intent, true);
           if (!local.skipAdd) {
             addMessage(local.reply, false, local.badge, local.linkUrl, local.linkLabel);
             rememberChat(false, local.reply);
@@ -1825,6 +1987,7 @@ Optionally append ONE tag at the end if needed:
           const cleanReply = aiRaw.replace(/\[ACTION:[^\]]+\]/gi, '').replace(/\[EMOTION:[^\]]+\]/gi, '').trim();
           addMessage(cleanReply, false, settings.provider === 'GEMINI' ? 'Zoya Brain (Gemini)' : 'Zoya Brain (OpenAI)', linkUrl, linkLabel);
           rememberChat(false, cleanReply);
+          recordTaskOutcome('chat', true);
           speakText(cleanReply);
         } catch (err) {
           const detail = String(err && err.message ? err.message : 'Unknown connection error');
@@ -1832,6 +1995,7 @@ Optionally append ONE tag at the end if needed:
           addMessage(errorReply, false, 'API Error');
           rememberChat(false, errorReply);
           speakText('Zoya ka AI connection nahi ho paya. Internet aur API settings check karein.');
+          recordTaskOutcome(classifyTask(text).intent, false);
           setOrbState('IDLE');
         }
       }
@@ -2242,6 +2406,24 @@ Optionally append ONE tag at the end if needed:
         renderMemoryList();
         showToast('All saved memories deleted.');
       });
+      document.getElementById('addTaskBtn').addEventListener('click', () => {
+        const field = document.getElementById('taskInput');
+        if (addTask(field.value)) {
+          field.value = '';
+          showToast('Task add ho gaya.');
+        }
+      });
+      document.getElementById('clearDoneTasksBtn').addEventListener('click', () => {
+        tasks = tasks.filter(t => !t.done);
+        saveTasks();
+        renderTasks();
+        showToast('Done tasks clear ho gaye.');
+      });
+      document.getElementById('clearOutcomesBtn').addEventListener('click', () => {
+        taskOutcomes = [];
+        safeWrite(STORAGE_OUTCOMES, taskOutcomes);
+        showToast('Task outcome history clear ho gayi.');
+      });
       document.getElementById('clearFeedbackBtn').addEventListener('click', () => {
         feedbackRecords = [];
         safeWrite(STORAGE_FEEDBACK, feedbackRecords);
@@ -2293,6 +2475,7 @@ Optionally append ONE tag at the end if needed:
       renderMemoryList();
       renderFeedbackStats();
       renderAgentsAndTools();
+      renderTasks();
       chatHistory.forEach(m => addMessage(m.text, m.isUser));
       addMessage(
         `Namaste ${settings.userName}! Main ${settings.assistantName} hoon — aapki friendly personal AI, Smart Calling, Internet Search aur Security Assistant ke saath. Boliye aaj kya madad karun?`,

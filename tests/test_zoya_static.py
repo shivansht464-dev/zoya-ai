@@ -223,6 +223,19 @@ assert.strictEqual(classifyTask('hello how are you').intent, 'chat');
 assert.ok(MASTER_AGENTS.length >= 8);
 assert.strictEqual(MASTER_AGENTS.find(a => a.id === 'coding').status, 'not available');
 assert.ok(TOOL_REGISTRY.find(t => t.name === 'phone.call').permission.includes('CALL_PHONE'));
+assert.strictEqual(categorizeMemory('Mujhe Hindi mein jawab pasand hain'), 'preference');
+assert.strictEqual(categorizeMemory('Zoya app ka bug fix karna hai'), 'project');
+assert.strictEqual(categorizeMemory('Kal report wala task pending hai'), 'task');
+assert.strictEqual(categorizeMemory('Mera naam Rahul hai'), 'fact');
+assert.strictEqual(categorizeMemory('Aaj mausam achha hai'), 'general');
+assert.deepStrictEqual(parseTaskCommand('task add kal report bhejni hai'), {action: 'add', text: 'kal report bhejni hai'});
+assert.deepStrictEqual(parseTaskCommand('task done 2'), {action: 'done', index: 2});
+assert.deepStrictEqual(parseTaskCommand('mere tasks dikhao'), {action: 'list'});
+assert.strictEqual(parseTaskCommand('hello'), null);
+const oc = summarizeOutcomes([{intent: 'call', success: false}, {intent: 'call', success: true}, {intent: 'chat', success: true}]);
+assert.strictEqual(oc.failed, 1);
+assert.strictEqual(oc.byIntent.call.failed, 1);
+assert.strictEqual(classifyTask('task add kal milna hai').intent, 'task');
 console.log('pure-ok');
 """
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
@@ -287,6 +300,27 @@ class TestAdvancedMasterBrain(unittest.TestCase):
         self.assertIn("Master Orchestrator", arch)
         self.assertIn("Security review", arch)
         self.assertIn("Not implemented", arch)
+
+
+class TestAdvancedMemoryTasksOutcomes(unittest.TestCase):
+    def test_memory_categories_and_search(self):
+        self.assertIn("function categorizeMemory", INDEX)
+        self.assertIn("category: categorizeMemory(clean)", INDEX)
+        self.assertIn("memory search", INDEX)
+        self.assertIn("Zoya Memory • Search", INDEX)
+
+    def test_tasks_system(self):
+        self.assertIn("STORAGE_TASKS", INDEX)
+        self.assertIn('id="taskInput"', INDEX)
+        self.assertIn('id="addTaskBtn"', INDEX)
+        self.assertIn("function renderTasks", INDEX)
+        self.assertIn("parseTaskCommand(text)", INDEX)
+
+    def test_outcomes_audit_learning(self):
+        self.assertIn("function recordTaskOutcome", INDEX)
+        self.assertIn("recent task outcomes".lower(), INDEX.lower())
+        self.assertIn('id="clearOutcomesBtn"', INDEX)
+        self.assertIn("recordTaskOutcome('plan', true)", INDEX)
 
 
 class TestMemoryAndAgentInvariants(unittest.TestCase):
