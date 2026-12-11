@@ -1224,8 +1224,24 @@
       }
 
       function findContact(query) {
-        const q = query.toLowerCase().trim();
-        return contacts.find(c => c.name.toLowerCase() === q || c.name.toLowerCase().includes(q) || q.includes(c.name.toLowerCase()));
+        const q = String(query || '').toLowerCase().trim();
+        const aliases = { mummy: ['mom', 'mother', 'mummy', 'maa', 'ma'], mom: ['mom', 'mother', 'mummy', 'maa', 'ma'], mother: ['mom', 'mother', 'mummy', 'maa', 'ma'], maa: ['mom', 'mother', 'mummy', 'maa', 'ma'], ma: ['mom', 'mother', 'mummy', 'maa', 'ma'] };
+        const names = aliases[q] || [q];
+        return contacts.find(c => names.includes(String(c.name || '').toLowerCase().trim()))
+          || contacts.find(c => names.some(n => String(c.name || '').toLowerCase().includes(n) || n.includes(String(c.name || '').toLowerCase().trim())));
+      }
+
+      function normalizeVoiceCommand(rawText) {
+        let text = String(rawText || '').normalize('NFKC').trim();
+        const replacements = [
+          [/ओपन/gu, 'open'], [/यूट्यूब/gu, 'youtube'], [/यु ट्यूब/gu, 'youtube'],
+          [/खोलो/gu, 'kholo'], [/खोल/gu, 'kholo'], [/मम्मी/gu, 'mummy'],
+          [/माँ/gu, 'maa'], [/मां/gu, 'maa'], [/मदर/gu, 'mother'],
+          [/को/gu, 'ko'], [/कॉल/gu, 'call'], [/फोन/gu, 'phone'],
+          [/करो/gu, 'karo'], [/लगाओ/gu, 'lagao'], [/प्लीज/gu, 'please']
+        ];
+        for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement);
+        return text.replace(/[।,!?]+/g, ' ').replace(/\\s+/g, ' ').trim();
       }
 
       // ===PURE-TESTABLE-START===
@@ -2637,7 +2653,7 @@ Optionally append ONE tag at the end if needed:
             if (el && transcript) el.textContent = transcript;
             if (transcript) {
               setVoiceUiState('processing', 'Samajh rahi hoon…');
-              handleCommand(transcript);
+              handleCommand(normalizeVoiceCommand(transcript));
             } else {
               setVoiceUiState('idle', 'Kuch sunai nahi diya — Retry karein.');
             }
