@@ -168,8 +168,14 @@ these updates automatically — the files in the repo are the record.
    `unzip -p …/app-debug.apk assets/index.html | grep …`, unit tests.
 4. Results: BUILD SUCCESSFUL in 2m32s; `app-debug.apk` 1.3M; packaged
    asset contains `#voiceScreen`, `geminiModels` fallback chain and
-   `google_search`. Tests 27/27. CI verification: see entry appended
-   after the Actions run completes (run/APK link recorded there).
+   `google_search`. Tests 27/27. **CI verified:** GitHub Actions run
+   48736203420 (#45) for commit `3b858da` = **success** (sync check + JS
+   syntax + unit tests + `assembleDebug` + artifact/release publish).
+   APK: Zoya-AI-45.apk (1,299,482 bytes) —
+   https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-45.apk
+   Run: https://github.com/shivansht464-dev/zoya-ai/actions/runs/48736203420
+   This docs-only commit triggers a fresh CI run for identical app code;
+   confirm the newest run in the Actions list for branch head.
 5. Errors/fixes: none in this step (prior RecognitionListener fix in Step 6).
 6. Current/next: push + verify CI, append result, final report, then stop.
 7. User action: **Pending** — install CI APK on a real phone and run the

@@ -1,21 +1,31 @@
 # Zoya AI — Latest Status (concise)
 
 - Branch: `zoya-agent-improvements` only. `main` untouched, PR not merged.
-- HEAD: stage commits `a0f1d47` (S1 assets) → `081112e` (S2 Gemini) →
-  `3903986` (S3 mic). This status/progress record is committed with them.
-- Done: S0 inspection + fast-forward to remote `3d10a16`; S1 root =
-  single source of truth (sync script + Gradle task + CI gate); S2 Gemini
-  model selector + 404/403 fallback + `google_search` REST fix; S3
-  RECORD_AUDIO before native recognizer + listening-state fix.
-- Current task: Stage 8 finishing — local APK built (1.3M, verified
-  contents); pushing branch and verifying GitHub Actions next.
-- Next: record CI result + APK link here, final report, then stop
-  (no main/PR merge).
-- Last verified: unit tests 27/27 pass; `node --check` pass;
-  `assembleDebug` BUILD SUCCESSFUL locally (Gradle 8.9/JDK 17/SDK 35).
-- Pending (needs user/phone/valid key — not claimed working):
-  1. Live Gemini call with user's own key (report exact `404: …` text).
-  2. On-phone mic permission + speech recognition test.
-  3. On-phone TTS test (Hindi voice data availability per device).
+- HEAD: stages S1 `a0f1d47` → S2 `081112e` → S3 `3903986` → record `ada0eba`
+  → S4 `4380b90` → S5 `f4b02fc` → S6–7 `783a39f` → S8 record `3b858da`,
+  plus this final docs commit (identical app code, fresh CI run).
+- Done: inspection + ff to `3d10a16`; single-source assets (sync script +
+  Gradle task + CI gate); Gemini model selector + 404/403 fallback +
+  `google_search` REST fix; RECORD_AUDIO native flow; Assistant-style
+  voice screen (waveform/RMS level, live transcript, processing/speaking,
+  Stop/Retry/Close); sentence-chunked natural TTS pacing + gentler
+  pitch/rate; latency measurement shown on voice screen; TTS engine/
+  voice inspection (`ttsStatus`); agent plan verification, ranked memory
+  retrieval, memory edit/export, feedback context.
+- Current task: complete — stop here (no main/PR merge was made).
+- Last verified: unit tests 27/27 pass; `node --check` pass; local
+  `assembleDebug` BUILD SUCCESSFUL; **GitHub Actions run 48736203420
+  (#45, commit 3b858da) = success** (sync check, JS syntax, unit tests,
+  APK build, artifact + release publish).
+- APK (run 45): https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-45.apk
+- Pending (user/phone/key needed — NOT claimed working):
+  1. Install APK on a real phone; test voice screen (waveform, live
+     transcript), voice naturalness, latency values, engine diagnostic.
+  2. Gemini live call with user's own key (share only error text, never
+     the key); report any remaining `404: …` suffix.
+  3. Khushi voice-service comparison — no Khushi integration/endpoint/
+     pricing exists in this repo; needs user-provided service details.
+     No switch without measured quality/latency/reliability.
+  4. Memory export download behaviour inside the Android WebView.
 - Note: files are kept in-repo for review; no automatic delivery to
   ChatGPT or any external system is claimed.
