@@ -1066,6 +1066,103 @@
         return contacts.find(c => c.name.toLowerCase() === q || c.name.toLowerCase().includes(q) || q.includes(c.name.toLowerCase()));
       }
 
+      // ===PURE-TESTABLE-START===
+      // Pure helpers (no DOM/state) — exercised directly by tests.
+      function normalizePhoneDigits(raw, defaultCountry) {
+        let digits = String(raw || '').replace(/\D/g, '');
+        if (!digits) return '';
+        const country = String(defaultCountry || '91').replace(/\D/g, '') || '91';
+        if (digits.startsWith('00')) digits = digits.slice(2);
+        if (digits.length === 10) return country + digits;
+        if (digits.length === 11 && digits.startsWith('0')) return country + digits.slice(1);
+        return digits;
+      }
+
+      function extractPhoneNumber(text) {
+        const match = String(text || '').match(/\+?\d[\d\s-]{7,}\d/);
+        return match ? normalizePhoneDigits(match[0]) : '';
+      }
+
+      function cleanParsedMessage(message) {
+        return String(message || '')
+          .trim()
+          .replace(/\s+(bhejo|bhejna|send karo|send)$/i, '')
+          .trim();
+      }
+
+      function parseWhatsAppCommand(rawText) {
+        const s = String(rawText || '').trim();
+        let m;
+        if ((m = s.match(/^whatsapp(?:\s+to)?\s+(.+?)\s*[:\-]\s*(.+)$/i))) {
+          return { target: m[1].trim(), message: cleanParsedMessage(m[2]) };
+        }
+        if ((m = s.match(/^(.+?)\s+ko\s+whatsapp(?:\s+par)?(?:\s+message)?(?:\s+(?:karo|kar|bhejo|bhejna))?\s*[:\-]?\s*(.*)$/i))) {
+          return { target: m[1].trim(), message: cleanParsedMessage(m[2]) };
+        }
+        if ((m = s.match(/^whatsapp\s+(.+?)\s+ko\s+(.+)$/i))) {
+          return { target: m[1].trim(), message: cleanParsedMessage(m[2]) };
+        }
+        if ((m = s.match(/^whatsapp\s+(.+)$/i))) {
+          return { target: m[1].trim(), message: '' };
+        }
+        return null;
+      }
+
+      function parseCallCommand(rawText) {
+        const s = String(rawText || '').trim();
+        let m;
+        const cleanTarget = (t) => String(t || '')
+          .trim()
+          .replace(/\s+ko$/i, '')
+          .replace(/\s+par\s+call.*$/i, '')
+          .replace(/\s+call\s+lagao$/i, '')
+          .trim();
+        if ((m = s.match(/^(?:call|phone karo|call karo|call lagao|phone)\s+(.+)$/i))) {
+          const target = cleanTarget(m[1]);
+          return target || null;
+        }
+        if ((m = s.match(/^(.+?)\s+ko\s+(?:call|phone)(?:\s+.*)?$/i))) {
+          return cleanTarget(m[1]) || null;
+        }
+        if ((m = s.match(/^(.+?)\s+par\s+(?:call|phone)(?:\s+.*)?$/i))) {
+          return cleanTarget(m[1]) || null;
+        }
+        return null;
+      }
+
+      function cleanYoutubeQuery(query) {
+        return String(query || '')
+          .trim()
+          .replace(/^(par|pe)\s+/i, '')
+          .replace(/\s+(chalao|play karo|bajao|sunao|kholo|sunna hai|play)$/i, '')
+          .trim();
+      }
+
+      function parseYoutubeCommand(rawText) {
+        const s = String(rawText || '').trim();
+        let m;
+        if ((m = s.match(/^mujhe\s+youtube\s+par\s+(.+)$/i))) {
+          const q = cleanYoutubeQuery(m[1]);
+          return q || null;
+        }
+        if ((m = s.match(/^youtube(?:\s+(?:par|pe))?(?:\s+search)?\s+(.+)$/i))) {
+          const q = cleanYoutubeQuery(m[1]);
+          return q && q.toLowerCase() !== 'youtube' ? q : null;
+        }
+        if ((m = s.match(/^(.+?)\s+ko\s+youtube\s+par\s+(?:sunao|chalao|bajao)$/i))) {
+          const q = cleanYoutubeQuery(m[1]);
+          return q || null;
+        }
+        if ((m = s.match(/^(.+?)\s+(?:play karo|chalao|bajao|sunao)$/i))) {
+          const q = cleanYoutubeQuery(m[1]);
+          if (!q || q.length < 3) return null;
+          if (/^(tum|aap|ye|woh|kuch|kya|video|song|gaana)$/i.test(q)) return null;
+          return q;
+        }
+        return null;
+      }
+      // ===PURE-TESTABLE-END===
+
       function analyzeUrlSafety(urlStr) {
         const issues = [];
         let parsed;
@@ -1177,6 +1274,36 @@
             ? `Link "${target}" basic checks mein safe lag raha hai (HTTPS & normal domain).`
             : `Savdhaan! Is link mein yeh risk mila: ${issues.join(', ')}.`;
           return { handled: true, reply: msg, badge: 'Security Scan' };
+        }
+
+        // YouTube playback (Hindi/Hinglish). In the APK the native bridge
+        // resolves the first matching video and opens it in the YouTube app
+        // (browser fallback); intent-launch success is reported back, while
+        // actual playback start can only be confirmed on the device.
+        const ytQuery = parseYoutubeCommand(raw);
+        if (ytQuery) {
+          const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQuery)}`;
+          if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.playYoutube === 'function') {
+            window.onZoyaYoutubeResult = (ok, message) => {
+              showToast(message || (ok ? 'YouTube khul raha hai…' : 'YouTube nahi khul paya — neeche search tap karein.'));
+            };
+            try { window.ZoyaNativeVoice.playYoutube(ytQuery); }
+            catch (e) { showToast('YouTube service start nahi ho payi.'); }
+            return {
+              handled: true,
+              reply: `YouTube par "${ytQuery}" baja rahi hoon… Agar video auto-play na ho to neeche search result tap karein.`,
+              badge: 'YouTube',
+              linkUrl: ytSearchUrl,
+              linkLabel: `YouTube search: ${ytQuery}`
+            };
+          }
+          return {
+            handled: true,
+            reply: `YouTube par "${ytQuery}" search khul raha hai — video tap karke play karein.`,
+            badge: 'YouTube',
+            linkUrl: ytSearchUrl,
+            linkLabel: `Play: ${ytQuery}`
+          };
         }
 
         // Smart Calling (Contacts + Direct Number)

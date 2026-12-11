@@ -2,6 +2,7 @@ package com.zoya.ai
 
 import android.Manifest
 import android.app.Activity
+import android.net.Uri
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.speech.RecognitionListener
@@ -20,6 +21,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -317,6 +321,67 @@ class MainActivity : Activity() {
             runOnUiThread {
                 try { speechRecognizer?.stopListening() } catch (_: Exception) { }
             }
+        }
+
+        @JavascriptInterface
+        fun playYoutube(query: String?) {
+            val cleanQuery = query?.trim().orEmpty()
+            if (cleanQuery.isBlank()) return
+            Thread(Runnable {
+                var videoId: String? = null
+                try {
+                    val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+                    val connection = URL("https://www.youtube.com/results?search_query=$encoded")
+                        .openConnection() as HttpURLConnection
+                    connection.connectTimeout = 8000
+                    connection.readTimeout = 8000
+                    connection.setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+                    )
+                    val html = connection.inputStream.bufferedReader().readText()
+                    connection.disconnect()
+                    videoId = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
+                        .find(html)?.groupValues?.get(1)
+                } catch (_: Exception) {
+                    videoId = null
+                }
+                val foundId = videoId
+                runOnUiThread {
+                    val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+                    val target = if (foundId != null) {
+                        "https://www.youtube.com/watch?v=$foundId"
+                    } else {
+                        "https://www.youtube.com/results?search_query=$encoded"
+                    }
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                    var launched = false
+                    if (foundId != null) {
+                        try {
+                            intent.setPackage("com.google.android.youtube")
+                            startActivity(intent)
+                            launched = true
+                        } catch (_: Exception) {
+                            launched = false
+                        }
+                    }
+                    if (!launched) {
+                        try {
+                            intent.setPackage(null)
+                            startActivity(intent)
+                            launched = true
+                        } catch (_: Exception) {
+                            launched = false
+                        }
+                    }
+                    val message = when {
+                        !launched -> "YouTube app/browser nahi khul paya"
+                        foundId != null -> "YouTube video open ho gaya"
+                        else -> "YouTube search khul gaya — video tap karke play karein"
+                    }
+                    evalJs("window.onZoyaYoutubeResult && window.onZoyaYoutubeResult($launched, ${JSONObject.quote(message)})")
+                }
+            }).start()
         }
 
         @JavascriptInterface

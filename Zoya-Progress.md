@@ -343,3 +343,25 @@ these updates automatically — the files in the repo are the record.
 8. User action: Pending — real-device tests for playback/call/WhatsApp
    sending and voice quality; none of these will be claimed fixed from
    build/static tests alone.
+
+### Step J1 — YouTube playback bridge + Hindi/Hinglish parsing
+1. Task: fix YouTube — selected video should actually play; Hindi/Hinglish
+   commands; supported Android intents/links.
+2. Changed: `index.html` (+synced asset) pure helpers
+   (`normalizePhoneDigits`, `extractPhoneNumber`, `parseWhatsAppCommand`,
+   `parseCallCommand`, `parseYoutubeCommand` — reused in J2/J3) and a
+   YouTube block in `tryLocalCommand` before Smart Calling; Kotlin
+   `playYoutube()` bridge (background YouTube search scrape for first
+   `videoId`, VIEW intent to YouTube app package with browser fallback,
+   search-URL fallback, `onZoyaYoutubeResult` callback);
+   `AndroidManifest.xml` `<queries>` packages for YouTube/WhatsApp.
+3. Commands: sync script, unit tests (incl. Node execution of pure
+   parsers), `gradle :app:compileDebugKotlin`.
+4. Results: 29/29 tests pass (parser behaviour actually executed);
+   Kotlin BUILD SUCCESSFUL. Intent-launch success is reported back to
+   JS, but actual video playback start is **Pending on-device**
+   (no device here) — not claimed verified.
+5. Errors/fixes: none in this step.
+6. Current/next: J2 WhatsApp + J3 direct calls next.
+7. User action: Pending — install APK on phone, test "YouTube par
+   <song> chalao" and confirm playback actually starts.

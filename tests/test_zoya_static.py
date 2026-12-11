@@ -188,6 +188,48 @@ class TestVoiceScreenStage6(unittest.TestCase):
         self.assertIn("Pending", progress)
 
 
+class TestJarvisParsersAndYoutube(unittest.TestCase):
+    def test_pure_parsers_behaviour(self):
+        start = INDEX.index("// ===PURE-TESTABLE-START===")
+        end = INDEX.index("// ===PURE-TESTABLE-END===")
+        code = INDEX[start:end]
+        script = code + """
+const assert = require('assert');
+assert.strictEqual(normalizePhoneDigits('98765 43210'), '919876543210');
+assert.strictEqual(normalizePhoneDigits('+91 98765-43210'), '919876543210');
+assert.strictEqual(normalizePhoneDigits('0044 20 7946 0958'), '442079460958');
+assert.strictEqual(normalizePhoneDigits(''), '');
+assert.strictEqual(extractPhoneNumber('call 98765 43210 karo'), '919876543210');
+assert.deepStrictEqual(parseWhatsAppCommand('WhatsApp Rahul: hello dost'), {target: 'Rahul', message: 'hello dost'});
+assert.deepStrictEqual(parseWhatsAppCommand('Rahul ko WhatsApp par bhejo: kal milte hain'), {target: 'Rahul', message: 'kal milte hain'});
+assert.deepStrictEqual(parseWhatsAppCommand('Rahul ko whatsapp karo hello dost'), {target: 'Rahul', message: 'hello dost'});
+assert.deepStrictEqual(parseWhatsAppCommand('whatsapp Mom'), {target: 'Mom', message: ''});
+assert.strictEqual(parseWhatsAppCommand('hello'), null);
+assert.strictEqual(parseCallCommand('Mom ko call karo'), 'Mom');
+assert.strictEqual(parseCallCommand('call 9876543210'), '9876543210');
+assert.strictEqual(parseCallCommand('9876543210 par call karo'), '9876543210');
+assert.strictEqual(parseCallCommand('time kya hai'), null);
+assert.strictEqual(parseYoutubeCommand('YouTube par Arijit Singh chalao'), 'Arijit Singh');
+assert.strictEqual(parseYoutubeCommand('Kesariya play karo'), 'Kesariya');
+assert.strictEqual(parseYoutubeCommand('tum play karo'), null);
+assert.strictEqual(parseYoutubeCommand('open youtube'), null);
+console.log('pure-ok');
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+            f.write(script)
+            path = f.name
+        result = subprocess.run(["node", path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("pure-ok", result.stdout)
+
+    def test_youtube_bridge_and_intent(self):
+        self.assertIn("fun playYoutube(", KOTLIN)
+        self.assertIn("com.google.android.youtube", KOTLIN)
+        self.assertIn("com.google.android.youtube", MANIFEST)
+        self.assertIn("onZoyaYoutubeResult", INDEX)
+        self.assertIn("parseYoutubeCommand", INDEX)
+
+
 class TestMemoryAndAgentInvariants(unittest.TestCase):
     def test_storage_caps(self):
         self.assertIn("slice(-50)", INDEX)   # chat/memory caps

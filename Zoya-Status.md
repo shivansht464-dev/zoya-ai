@@ -12,7 +12,7 @@
   pitch/rate; latency measurement shown on voice screen; TTS engine/
   voice inspection (`ttsStatus`); agent plan verification, ranked memory
   retrieval, memory edit/export, feedback context.
-- Current task: JARVIS critical fix in progress (J1 YouTube next; see Zoya-Progress.md JARVIS section).
+- Current task: JARVIS critical fix in progress (J1 YouTube done; J2 WhatsApp/Call next; see Zoya-Progress.md JARVIS section). Advanced ZOYA phases follow after JARVIS fixes.
 - Previous ZIP/Zoya work remains at run 46 above; no main/PR merge.
 - Last verified: unit tests 27/27 pass; `node --check` pass; local
   `assembleDebug` BUILD SUCCESSFUL; **GitHub Actions run 48736203420
