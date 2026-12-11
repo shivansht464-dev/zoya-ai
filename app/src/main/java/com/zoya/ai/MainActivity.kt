@@ -4,10 +4,13 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.ActivityNotFoundException
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.webkit.JavascriptInterface
+import org.json.JSONArray
 import org.json.JSONObject
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -31,6 +34,8 @@ class MainActivity : Activity() {
     private var ttsReady = false
     private var pendingSpeech: SpeechRequest? = null
     private var lastUtteranceId: String? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var lastLevelMs = 0L
 
     private data class SpeechRequest(
         val text: String,
@@ -192,11 +197,24 @@ class MainActivity : Activity() {
             if (chosen != null) engine.voice = chosen
             engine.setPitch(request.pitch.coerceIn(0.5f, 2.0f))
             engine.setSpeechRate(request.rate.coerceIn(0.5f, 2.0f))
-            val utteranceId = "zoya-${System.nanoTime()}"
-            lastUtteranceId = utteranceId
-            if (engine.speak(request.text, TextToSpeech.QUEUE_FLUSH, Bundle(), utteranceId) == TextToSpeech.ERROR) {
-                reportTtsError("Android could not start speaking this reply.")
+            // Speak sentence-by-sentence (QUEUE_FLUSH first, then ADD) so
+            // punctuation pacing is preserved instead of one flat utterance.
+            val chunks = request.text
+                .split(Regex("(?<=[.!?।])\\s+"))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .take(12)
+                .ifEmpty { listOf(request.text) }
+            var lastId: String? = null
+            chunks.forEachIndexed { index, chunk ->
+                val utteranceId = "zoya-${System.nanoTime()}-$index"
+                lastId = utteranceId
+                val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                if (engine.speak(chunk, mode, Bundle(), utteranceId) == TextToSpeech.ERROR && index == 0) {
+                    reportTtsError("Android could not start speaking this reply.")
+                }
             }
+            lastUtteranceId = lastId
         } catch (_: Exception) {
             reportTtsError("Android voice service could not speak this reply.")
         }
@@ -210,7 +228,7 @@ class MainActivity : Activity() {
             val language = pendingNativeSpeechLanguage
             pendingNativeSpeechLanguage = null
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                launchRecognizer(language)
+                beginListening(language)
             } else if (::webView.isInitialized) {
                 webView.evaluateJavascript("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Microphone permission denied. Android Settings mein Zoya ko mic permission dein.')", null)
             }
@@ -261,6 +279,14 @@ class MainActivity : Activity() {
                 -2
             }
             val voices = engine.voices.orEmpty()
+            val engineList = JSONArray()
+            try {
+                engine.engines.orEmpty().forEach { info ->
+                    engineList.put(JSONObject().put("name", info.name).put("label", info.label))
+                }
+            } catch (_: Exception) { }
+            val hindiVoiceNames = JSONArray()
+            voices.filter { it.locale.language == "hi" }.take(5).forEach { hindiVoiceNames.put(it.name) }
             return JSONObject()
                 .put("ready", true)
                 .put("hi-IN", available("hi-IN"))
@@ -268,6 +294,9 @@ class MainActivity : Activity() {
                 .put("voices", voices.size)
                 .put("hindiVoices", voices.count { it.locale.language == "hi" })
                 .put("englishVoices", voices.count { it.locale.language == "en" })
+                .put("defaultEngine", engine.defaultEngine ?: "")
+                .put("engines", engineList)
+                .put("hindiVoiceNames", hindiVoiceNames)
                 .toString()
         }
 
@@ -280,6 +309,13 @@ class MainActivity : Activity() {
                 if (::webView.isInitialized) webView.evaluateJavascript(
                     "window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()", null
                 )
+            }
+        }
+
+        @JavascriptInterface
+        fun stopListening() {
+            runOnUiThread {
+                try { speechRecognizer?.stopListening() } catch (_: Exception) { }
             }
         }
 
@@ -298,9 +334,88 @@ class MainActivity : Activity() {
                         nativeSpeechPermissionRequest
                     )
                 } else {
-                    launchRecognizer(language)
+                    beginListening(language)
                 }
             }
+        }
+    }
+
+    private fun evalJs(script: String) {
+        runOnUiThread {
+            if (::webView.isInitialized) webView.evaluateJavascript(script, null)
+        }
+    }
+
+    private fun beginListening(language: String?) {
+        // Prefer SpeechRecognizer (no system dialog; gives partial results
+        // and RMS audio level for the voice screen). Fall back to the
+        // recognizer intent activity when it is unavailable on the device.
+        val useRecognizer = try {
+            SpeechRecognizer.isRecognitionAvailable(this)
+        } catch (_: Exception) {
+            false
+        }
+        if (useRecognizer) startWithSpeechRecognizer(language) else launchRecognizer(language)
+    }
+
+    private fun startWithSpeechRecognizer(language: String?) {
+        try {
+            if (speechRecognizer == null) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) { }
+                    override fun onBeginningOfSpeech() { }
+                    override fun onRmsChanged(rmsdB: Float) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastLevelMs >= 90) {
+                            lastLevelMs = now
+                            evalJs("window.onZoyaNativeSpeechLevel && window.onZoyaNativeSpeechLevel($rmsdB)")
+                        }
+                    }
+                    override fun onBufferReceived(buffer: ByteArray?) { }
+                    override fun onEndOfSpeech() { }
+                    override fun onError(error: Int) {
+                        val message = when (error) {
+                            SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected"
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                                "Microphone permission denied. Android Settings mein Zoya ko mic permission dein."
+                            SpeechRecognizer.ERROR_NETWORK,
+                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                                "Voice service ko network error aaya. Internet check karein."
+                            else -> "Voice input error ($error)"
+                        }
+                        evalJs("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError(${JSONObject.quote(message)})")
+                    }
+                    override fun onResults(results: Bundle?) {
+                        val spoken = results
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull().orEmpty()
+                        if (spoken.isNotBlank()) {
+                            evalJs("window.onZoyaNativeSpeechResult && window.onZoyaNativeSpeechResult(${JSONObject.quote(spoken)})")
+                        } else {
+                            evalJs("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('No speech detected')")
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val spoken = partialResults
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull().orEmpty()
+                        if (spoken.isNotBlank()) {
+                            evalJs("window.onZoyaNativeSpeechPartial && window.onZoyaNativeSpeechPartial(${JSONObject.quote(spoken)})")
+                        }
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) { }
+                })
+            }
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, language?.takeIf { it.isNotBlank() } ?: "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Zoya ke liye boliye")
+            }
+            speechRecognizer?.startListening(intent)
+        } catch (_: Exception) {
+            evalJs("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Voice input could not start')")
         }
     }
 
@@ -342,6 +457,8 @@ class MainActivity : Activity() {
             webView.stopLoading()
             webView.destroy()
         }
+        try { speechRecognizer?.destroy() } catch (_: Exception) { }
+        speechRecognizer = null
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         textToSpeech = null

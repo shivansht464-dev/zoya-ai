@@ -150,6 +150,44 @@ class TestVoiceStage5(unittest.TestCase):
         self.assertIn("Android TTS ready", INDEX)
 
 
+class TestVoiceScreenStage6(unittest.TestCase):
+    def test_dedicated_voice_screen_ui(self):
+        for element_id in ["voiceScreen", "voiceWaveform", "voiceStateText",
+                           "voiceTranscript", "voiceReplyText", "voiceStopBtn",
+                           "voiceRetryBtn", "voiceCloseBtn", "voiceDiagBtn"]:
+            self.assertIn(f'id="{element_id}"', INDEX)
+        self.assertIn("voiceBarPulse", INDEX)
+        self.assertIn("openVoiceScreen", INDEX)
+        self.assertIn("closeVoiceScreen", INDEX)
+        self.assertIn("startVoiceTurn", INDEX)
+
+    def test_live_transcription_and_level_callbacks(self):
+        self.assertIn("onZoyaNativeSpeechPartial", INDEX)
+        self.assertIn("onZoyaNativeSpeechLevel", INDEX)
+        self.assertIn("SpeechRecognizer", KOTLIN)
+        self.assertIn("onPartialResults", KOTLIN)
+        self.assertIn("onRmsChanged", KOTLIN)
+        self.assertIn("fun stopListening(", KOTLIN)
+
+    def test_naturalness_and_latency_instrumentation(self):
+        self.assertIn("QUEUE_ADD", KOTLIN)
+        self.assertIn("Doctor", INDEX)  # abbreviation expansion for speech
+        self.assertIn("lastTtsLatencyMs", INDEX)
+        self.assertIn("lastTurnLatencyMs", INDEX)
+        self.assertIn("performance.now()", INDEX)
+
+    def test_engine_inspection_in_status(self):
+        self.assertIn("defaultEngine", KOTLIN)
+        self.assertIn("engines", KOTLIN)
+        self.assertIn("hindiVoiceNames", KOTLIN)
+        self.assertIn("currentVoiceDiagnostic", INDEX)
+
+    def test_khushi_comparison_recorded_pending(self):
+        progress = (ROOT / "Zoya-Progress.md").read_text(encoding="utf-8")
+        self.assertIn("Khushi", progress)
+        self.assertIn("Pending", progress)
+
+
 class TestMemoryAndAgentInvariants(unittest.TestCase):
     def test_storage_caps(self):
         self.assertIn("slice(-50)", INDEX)   # chat/memory caps

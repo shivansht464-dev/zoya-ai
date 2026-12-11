@@ -39,6 +39,20 @@
     .orb-active { animation: pulseFast 0.85s ease-in-out infinite; }
     .ring-spin { animation: spinSlow 10s linear infinite; }
     .sos-flash { animation: sosFlash 0.6s ease-in-out infinite; }
+    @keyframes voiceBarPulse {
+      from { transform: scaleY(0.35); }
+      to { transform: scaleY(2.1); }
+    }
+    .voice-bar { width: 6px; height: 16px; border-radius: 9999px; background: #22d3ee; opacity: 0.35; transform-origin: center; }
+    #voiceWaveform[data-state="listening"] .voice-bar,
+    #voiceWaveform[data-state="speaking"] .voice-bar { opacity: 1; animation: voiceBarPulse 0.65s ease-in-out infinite alternate; }
+    #voiceWaveform[data-state="processing"] .voice-bar { opacity: 0.75; animation: voiceBarPulse 0.4s ease-in-out infinite alternate; }
+    #voiceWaveform .voice-bar:nth-child(2) { animation-delay: 0.08s; }
+    #voiceWaveform .voice-bar:nth-child(3) { animation-delay: 0.16s; }
+    #voiceWaveform .voice-bar:nth-child(4) { animation-delay: 0.24s; }
+    #voiceWaveform .voice-bar:nth-child(5) { animation-delay: 0.32s; }
+    #voiceWaveform .voice-bar:nth-child(6) { animation-delay: 0.4s; }
+    #voiceWaveform .voice-bar:nth-child(7) { animation-delay: 0.48s; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
@@ -85,6 +99,31 @@
       </button>
     </div>
   </header>
+
+  <!-- Voice Conversation Screen (Assistant-style dedicated voice UI) -->
+  <section id="voiceScreen" class="fixed inset-0 z-50 hidden flex-col bg-[#060B14]">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-cyan-500/20">
+      <h2 class="text-sm font-bold text-cyan-300">Zoya Voice</h2>
+      <button id="voiceCloseBtn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs font-semibold">✕ Close</button>
+    </div>
+    <div class="flex-1 flex flex-col items-center justify-center px-6 gap-4 overflow-y-auto">
+      <div id="voiceOrb" class="w-28 h-28 rounded-full border-2 border-dashed border-cyan-400/60 bg-[#0E1726] flex items-center justify-center text-4xl">🎙️</div>
+      <div id="voiceWaveform" data-state="idle" class="flex items-center gap-1.5 h-12">
+        <span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span>
+      </div>
+      <p id="voiceStateText" class="text-sm font-semibold text-cyan-200 text-center">Boliye…</p>
+      <p id="voiceTranscript" class="text-sm text-slate-200 text-center min-h-[2.5rem] max-w-md"></p>
+      <p id="voiceReplyText" class="text-sm text-slate-300 text-center min-h-[2.5rem] max-w-md whitespace-pre-wrap"></p>
+      <p id="voiceLatencyText" class="text-[11px] text-slate-500 text-center"></p>
+      <button id="voiceDiagBtn" type="button" class="px-3 py-1.5 rounded-lg bg-cyan-400/10 border border-cyan-400/25 text-cyan-200 text-[11px] font-semibold">Voice / Engine Diagnostic</button>
+      <p id="voiceDiagText" class="text-[11px] text-slate-400 text-center max-w-md whitespace-pre-wrap"></p>
+    </div>
+    <div class="flex items-center justify-center gap-3 pb-8 px-4">
+      <button id="voiceStopBtn" type="button" class="px-5 py-2.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-bold">Stop</button>
+      <button id="voiceRetryBtn" type="button" class="px-5 py-2.5 rounded-full bg-cyan-400 text-[#00141A] text-xs font-bold">Retry</button>
+      <button id="voiceCloseBtn2" type="button" class="px-5 py-2.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs font-bold">Close</button>
+    </div>
+  </section>
 
   <!-- Toast Banner -->
   <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-xl bg-[#132035] border border-cyan-400/40 text-xs font-medium text-cyan-200 shadow-lg"></div>
@@ -754,6 +793,89 @@
         } catch (e) {}
       }
 
+      let voiceSessionActive = false;
+      let speechRequestStartedAt = 0;
+      let finalTranscriptAt = 0;
+      let lastTtsLatencyMs = null;
+      let lastTurnLatencyMs = null;
+
+      function voiceScreenEl() { return document.getElementById('voiceScreen'); }
+      function isVoiceScreenOpen() {
+        const el = voiceScreenEl();
+        return Boolean(el && !el.classList.contains('hidden'));
+      }
+      function setVoiceUiState(stateName, label) {
+        if (!isVoiceScreenOpen()) return;
+        const wave = document.getElementById('voiceWaveform');
+        const stateEl = document.getElementById('voiceStateText');
+        const orb = document.getElementById('voiceOrb');
+        if (wave) wave.dataset.state = stateName;
+        if (stateEl && label) stateEl.textContent = label;
+        if (orb) {
+          const colors = { listening: '#fbbf24', processing: '#60a5fa', speaking: '#34d399', idle: '#22d3ee' };
+          orb.style.borderColor = colors[stateName] || colors.idle;
+        }
+      }
+      function updateVoiceLatency() {
+        if (!isVoiceScreenOpen()) return;
+        const el = document.getElementById('voiceLatencyText');
+        if (!el) return;
+        const parts = [];
+        if (lastTurnLatencyMs !== null) parts.push(`Jawab bolne tak: ${lastTurnLatencyMs} ms`);
+        if (lastTtsLatencyMs !== null) parts.push(`Speech start latency: ${lastTtsLatencyMs} ms`);
+        el.textContent = parts.length ? parts.join(' • ') : '';
+      }
+      function onSpeechStarted() {
+        const now = performance.now();
+        if (speechRequestStartedAt) {
+          lastTtsLatencyMs = Math.round(now - speechRequestStartedAt);
+          speechRequestStartedAt = 0;
+        }
+        if (finalTranscriptAt) {
+          lastTurnLatencyMs = Math.round(now - finalTranscriptAt);
+          finalTranscriptAt = 0;
+        }
+        updateVoiceLatency();
+        setVoiceUiState('speaking', 'Bol rahi hoon…');
+      }
+      function onSpeechFinished() {
+        setVoiceUiState('idle', 'Ho gaya. Agli baat boliye ya Retry karein.');
+        if (voiceSessionActive && isVoiceScreenOpen()) {
+          setTimeout(() => { if (voiceSessionActive && isVoiceScreenOpen()) startVoiceTurn(); }, 700);
+        }
+      }
+      function stopAllSpeech() {
+        if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.stopSpeaking === 'function') {
+          try { window.ZoyaNativeVoice.stopSpeaking(); } catch (e) {}
+        }
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        setOrbState('IDLE');
+      }
+      function currentVoiceDiagnostic() {
+        if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.ttsStatus === 'function') {
+          try {
+            const info = JSON.parse(window.ZoyaNativeVoice.ttsStatus());
+            if (!info.ready) return 'Android TTS abhi ready nahi hai. Android Settings mein TTS engine/voice data (Hindi) install karein.';
+            const engines = Array.isArray(info.engines)
+              ? info.engines.map(e => e.label || e.name).filter(Boolean).join(', ')
+              : '';
+            const hindiNames = Array.isArray(info.hindiVoiceNames) && info.hindiVoiceNames.length
+              ? ` Hindi voices: ${info.hindiVoiceNames.join(', ')}`
+              : '';
+            return `Android TTS ready • engine: ${info.defaultEngine || 'default'}${engines ? ` (${engines})` : ''} • kul voices: ${info.voices} • Hindi: ${info.hindiVoices} • English: ${info.englishVoices} • hi-IN data: ${info['hi-IN'] >= 0 ? 'available' : 'missing'} • en-IN data: ${info['en-IN'] >= 0 ? 'available' : 'missing'}.${hindiNames}`;
+          } catch (e) {
+            return 'Android TTS status check nahi ho paya.';
+          }
+        }
+        if ('speechSynthesis' in window) {
+          loadVoices();
+          return availableVoices.length
+            ? `Web speech voices available: ${availableVoices.length} (chuni hui: ${(pickVoice(settings.languageCode) || {}).name || 'default'})`
+            : 'Web speech voices abhi load nahi hue hain — browser/Android TTS settings mein Hindi voice data check karein.';
+        }
+        return 'Is environment mein koi speech service nahi mili.';
+      }
+
       function pickVoice(langCode) {
         if (!availableVoices.length) loadVoices();
         if (!availableVoices.length) return null;
@@ -792,8 +914,25 @@
             .replace(/\[ACTION:[^\]]+\]/gi, '')
             .replace(/\[EMOTION:[^\]]+\]/gi, '')
             .replace(/[*_`#]/g, '')
+            // Speech-only normalization for more natural pronunciation:
+            // expand common abbreviations TTS engines often mangle.
+            .replace(/\bDr\./gi, 'Doctor')
+            .replace(/\bMrs\./gi, 'Missus')
+            .replace(/\bMr\./gi, 'Mister')
+            .replace(/\bMs\./gi, 'Miss')
+            .replace(/\bProf\./gi, 'Professor')
+            .replace(/\be\.g\./gi, 'for example,')
+            .replace(/\bi\.e\./gi, 'that is,')
+            .replace(/\bvs\./gi, 'versus')
+            .replace(/\s+/g, ' ')
             .trim();
           if (!clean) { setOrbState('IDLE'); return; }
+          speechRequestStartedAt = performance.now();
+          if (isVoiceScreenOpen()) {
+            const replyEl = document.getElementById('voiceReplyText');
+            if (replyEl) replyEl.textContent = clean;
+            setVoiceUiState('speaking', 'Bol rahi hoon…');
+          }
 
           const chunks = clean.match(/[^.!?।\n]+[.!?।]?/g) || [clean];
           const merged = [];
@@ -809,10 +948,11 @@
           if (buf.trim()) merged.push(buf.trim());
 
           if (hasNativeTts) {
-            window.onZoyaNativeTtsStart = () => setOrbState('SPEAKING');
-            window.onZoyaNativeTtsDone = () => setOrbState('IDLE');
+            window.onZoyaNativeTtsStart = () => { onSpeechStarted(); setOrbState('SPEAKING'); };
+            window.onZoyaNativeTtsDone = () => { setOrbState('IDLE'); onSpeechFinished(); };
             window.onZoyaNativeTtsError = (message) => {
               setOrbState('IDLE');
+              setVoiceUiState('idle', message || 'Voice unavailable — diagnostic dekhein.');
               showToast(message || 'Android Text-to-Speech voice unavailable. Check system voice data.');
             };
             try {
@@ -820,8 +960,8 @@
                 merged.join(' '),
                 settings.languageCode || 'hi-IN',
                 settings.voiceStyle || 'feminine',
-                settings.voiceStyle === 'feminine' ? 1.14 : 1.0,
-                0.96
+                settings.voiceStyle === 'feminine' ? 1.08 : 1.0,
+                settings.voiceStyle === 'feminine' ? 0.92 : 0.98
               );
             } catch (err) {
               setOrbState('IDLE');
@@ -838,13 +978,13 @@
                 const utter = new SpeechSynthesisUtterance(part);
                 if (voice) utter.voice = voice;
                 utter.lang = voice ? voice.lang : (settings.languageCode || 'en-IN');
-                utter.rate = settings.voiceStyle === 'feminine' ? 0.96 : 1.02;
-                utter.pitch = settings.voiceStyle === 'feminine' ? 1.14 : 1.0;
+                utter.rate = settings.voiceStyle === 'feminine' ? 0.92 : 1.0;
+                utter.pitch = settings.voiceStyle === 'feminine' ? 1.08 : 1.0;
                 utter.volume = 1;
-                if (idx === 0) utter.onstart = () => setOrbState('SPEAKING');
+                if (idx === 0) utter.onstart = () => { onSpeechStarted(); setOrbState('SPEAKING'); };
                 if (idx === merged.length - 1) {
-                  utter.onend = () => setOrbState('IDLE');
-                  utter.onerror = () => setOrbState('IDLE');
+                  utter.onend = () => { setOrbState('IDLE'); onSpeechFinished(); };
+                  utter.onerror = () => { setOrbState('IDLE'); onSpeechFinished(); };
                 }
                 window.speechSynthesis.speak(utter);
               });
@@ -1441,9 +1581,8 @@ Optionally append ONE tag at the end if needed:
 
       function toggleVoice() {
         if (state === 'SPEAKING') {
-          if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.stopSpeaking === 'function') window.ZoyaNativeVoice.stopSpeaking();
-          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-          setOrbState('IDLE');
+          voiceSessionActive = false;
+          stopAllSpeech();
           return;
         }
         if (state === 'LISTENING' && recognition) {
@@ -1452,22 +1591,56 @@ Optionally append ONE tag at the end if needed:
           return;
         }
         if (state === 'LISTENING' && nativeListening) {
-          // The system recognizer dialog is already open; a second orb tap
-          // must not launch another recognizerActivity on top of it.
-          showToast('Voice dialog open hai — wahi se bolein ya cancel karein.');
+          showToast('Voice input pehle se chal raha hai — wahi se bolein ya cancel karein.');
           return;
         }
+        startVoiceTurn();
+      }
+
+      function startVoiceTurn() {
+        if (state === 'SPEAKING') stopAllSpeech();
+        if (nativeListening) {
+          showToast('Voice input pehle se chal raha hai.');
+          return;
+        }
+        setVoiceUiState('listening', 'Sun rahi hoon… boliye');
+        const transcriptEl = document.getElementById('voiceTranscript');
+        if (isVoiceScreenOpen() && transcriptEl) transcriptEl.textContent = '';
         // Prefer Android's native recognizer inside the APK: WebView's SpeechRecognition
         // support differs across Android versions and installed WebView providers.
         if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.startListening === 'function') {
+          window.onZoyaNativeSpeechPartial = (transcript) => {
+            const el = document.getElementById('voiceTranscript');
+            if (el && transcript) el.textContent = transcript;
+            if (transcript) orbStatus.textContent = transcript;
+          };
+          window.onZoyaNativeSpeechLevel = (db) => {
+            if (!isVoiceScreenOpen()) return;
+            const wave = document.getElementById('voiceWaveform');
+            if (!wave) return;
+            const level = Math.max(0, Math.min(10, Number(db) || 0));
+            const h = Math.round(10 + level * 3.2);
+            wave.querySelectorAll('.voice-bar').forEach((bar, idx) => {
+              bar.style.height = `${idx % 2 ? Math.max(8, h - 6) : h}px`;
+            });
+          };
           window.onZoyaNativeSpeechResult = (transcript) => {
             nativeListening = false;
+            finalTranscriptAt = performance.now();
             setOrbState('IDLE');
-            if (transcript) handleCommand(transcript);
+            const el = document.getElementById('voiceTranscript');
+            if (el && transcript) el.textContent = transcript;
+            if (transcript) {
+              setVoiceUiState('processing', 'Samajh rahi hoon…');
+              handleCommand(transcript);
+            } else {
+              setVoiceUiState('idle', 'Kuch sunai nahi diya — Retry karein.');
+            }
           };
           window.onZoyaNativeSpeechError = (message) => {
             nativeListening = false;
             setOrbState('IDLE');
+            setVoiceUiState('idle', message || 'Voice input unavailable. Type your command instead.');
             showToast(message || 'Voice input unavailable. Type your command instead.');
           };
           nativeListening = true;
@@ -1477,6 +1650,7 @@ Optionally append ONE tag at the end if needed:
         }
         const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SpeechRec) {
+          setVoiceUiState('idle', 'Voice Recognition is browser mein supported nahi hai. Neeche type karein.');
           showToast('Voice Recognition browser mein supported nahi hai. Neeche type karein.');
           return;
         }
@@ -1485,23 +1659,67 @@ Optionally append ONE tag at the end if needed:
           recognition = new SpeechRec();
           recognition.lang = settings.languageCode || 'en-IN';
           recognition.interimResults = true;
-          recognition.onstart = () => setOrbState('LISTENING');
+          recognition.onstart = () => { setOrbState('LISTENING'); setVoiceUiState('listening', 'Sun rahi hoon… boliye'); };
           recognition.onresult = (event) => {
             const result = event.results[event.results.length - 1];
             const transcript = result[0].transcript;
             if (result.isFinal) {
+              finalTranscriptAt = performance.now();
               setOrbState('IDLE');
+              const el = document.getElementById('voiceTranscript');
+              if (el) el.textContent = transcript;
+              setVoiceUiState('processing', 'Samajh rahi hoon…');
               handleCommand(transcript);
             } else {
               orbStatus.textContent = transcript;
+              const el = document.getElementById('voiceTranscript');
+              if (el) el.textContent = transcript;
             }
           };
-          recognition.onerror = () => { setOrbState('IDLE'); showToast('Mic permission check karein.'); };
+          recognition.onerror = () => {
+            setOrbState('IDLE');
+            setVoiceUiState('idle', 'Mic error — permission check karein, phir Retry karein.');
+            showToast('Mic permission check karein.');
+          };
           recognition.onend = () => { if (state === 'LISTENING') setOrbState('IDLE'); };
           recognition.start();
         } catch (e) {
           setOrbState('IDLE');
+          setVoiceUiState('idle', 'Voice start nahi ho paya — Retry karein.');
         }
+      }
+
+      function stopNativeListening() {
+        if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.stopListening === 'function') {
+          try { window.ZoyaNativeVoice.stopListening(); } catch (e) {}
+        }
+      }
+
+      function openVoiceScreen() {
+        const screen = voiceScreenEl();
+        if (!screen) { toggleVoice(); return; }
+        screen.classList.remove('hidden');
+        screen.classList.add('flex');
+        voiceSessionActive = true;
+        const transcriptEl = document.getElementById('voiceTranscript');
+        const replyEl = document.getElementById('voiceReplyText');
+        if (transcriptEl) transcriptEl.textContent = '';
+        if (replyEl) replyEl.textContent = '';
+        updateVoiceLatency();
+        startVoiceTurn();
+      }
+
+      function closeVoiceScreen() {
+        voiceSessionActive = false;
+        stopNativeListening();
+        if (recognition) { try { recognition.stop(); } catch (e) {} }
+        stopAllSpeech();
+        const screen = voiceScreenEl();
+        if (screen) {
+          screen.classList.add('hidden');
+          screen.classList.remove('flex');
+        }
+        setOrbState('IDLE');
       }
 
       function renderContacts() {
@@ -1631,7 +1849,25 @@ Optionally append ONE tag at the end if needed:
       }
 
       // Wire events
-      orbBtn.addEventListener('click', () => { unlockSpeech(); toggleVoice(); });
+      orbBtn.addEventListener('click', () => { unlockSpeech(); openVoiceScreen(); });
+      document.getElementById('voiceCloseBtn').addEventListener('click', closeVoiceScreen);
+      document.getElementById('voiceCloseBtn2').addEventListener('click', closeVoiceScreen);
+      document.getElementById('voiceStopBtn').addEventListener('click', () => {
+        voiceSessionActive = false;
+        stopNativeListening();
+        if (recognition) { try { recognition.stop(); } catch (e) {} }
+        stopAllSpeech();
+        setVoiceUiState('idle', 'Rok diya gaya. Dobara shuru karne ke liye Retry dabayein.');
+      });
+      document.getElementById('voiceRetryBtn').addEventListener('click', () => {
+        voiceSessionActive = true;
+        stopAllSpeech();
+        startVoiceTurn();
+      });
+      document.getElementById('voiceDiagBtn').addEventListener('click', () => {
+        const el = document.getElementById('voiceDiagText');
+        if (el) el.textContent = currentVoiceDiagnostic();
+      });
       commandForm.addEventListener('submit', (e) => {
         e.preventDefault();
         unlockSpeech();
@@ -1689,23 +1925,7 @@ Optionally append ONE tag at the end if needed:
       document.getElementById('testVoiceBtn').addEventListener('click', () => {
         unlockSpeech();
         const statusEl = document.getElementById('voiceStatusText');
-        let status = 'Voice preview ready hai.';
-        if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.ttsStatus === 'function') {
-          try {
-            const info = JSON.parse(window.ZoyaNativeVoice.ttsStatus());
-            status = info.ready
-              ? `Android TTS ready • kul voices: ${info.voices} • Hindi: ${info.hindiVoices} • English: ${info.englishVoices} • hi-IN data: ${info['hi-IN'] >= 0 ? 'available' : 'missing'} • en-IN data: ${info['en-IN'] >= 0 ? 'available' : 'missing'}`
-              : 'Android TTS abhi ready nahi hai. Kuch der baad Test Voice karein, ya Android Settings mein TTS engine/voice data (Hindi) install karein.';
-          } catch (e) {
-            status = 'Android TTS status check nahi ho paya; preview phir bhi try kar rahi hoon.';
-          }
-        } else if ('speechSynthesis' in window) {
-          loadVoices();
-          status = availableVoices.length
-            ? `Web speech voices available: ${availableVoices.length} (chuni hui: ${(pickVoice(settings.languageCode) || {}).name || 'default'})`
-            : 'Web speech voices abhi load nahi hue hain — browser/Android TTS settings mein Hindi voice data check karein.';
-        }
-        if (statusEl) statusEl.textContent = status;
+        if (statusEl) statusEl.textContent = currentVoiceDiagnostic();
         speakText('Namaste! Main Zoya hoon. Kya main aapki madad kar sakti hoon?', true);
       });
 

@@ -130,6 +130,35 @@ these updates automatically — the files in the repo are the record.
 8. User action: **Pending** — Khushi service access/pricing details if a
    comparison is wanted; real-device tests when a phone is available.
 
+### Step 6 — Voice conversation screen + naturalness/latency/engine (Stages 6–7)
+1. Task: Assistant-style voice screen; natural Hindi voice improvements;
+   latency measurement; Android TTS voice/engine inspection; Khushi
+   comparison groundwork (no switch without measurement).
+2. Inspected/changed: `MainActivity.kt` (SpeechRecognizer listener with
+   partial/RMS/final/error callbacks, `beginListening()` dispatch +
+   intent fallback, `stopListening()` bridge, sentence-chunked
+   QUEUE_ADD TTS, `ttsStatus()` + defaultEngine/engines/hindiVoiceNames,
+   recognizer destroy in `onDestroy`); `index.html` (+synced asset:
+   `#voiceScreen` overlay with waveform CSS, state/latency/diagnostic
+   elements, Stop/Retry/Close wiring, `openVoiceScreen`/
+   `closeVoiceScreen`/`startVoiceTurn`, live partial+level handling,
+   auto-next-turn after speech, abbreviation normalization, pitch/rate
+   1.08/0.92, `performance.now()` latency shown on screen,
+   `currentVoiceDiagnostic()` shared by Test Voice + diagnostic button);
+   tests +5. Backup of pre-stage files kept outside repo.
+3. Commands: sync script, unit tests, `gradle :app:compileDebugKotlin`.
+4. Results: recorded in this commit (checked before committing).
+5. Errors/fixes: one CSS selector typo introduced then immediately fixed
+   before testing. First `compileDebugKotlin` FAILED: recognizer listener
+   type was wrong (`SpeechRecognizer.OnRecognitionListener`, then nested
+   `SpeechRecognizer.RecognitionListener`); compiler showed the expected
+   type is top-level `android.speech.RecognitionListener`. Fixed import +
+   type, re-ran: BUILD SUCCESSFUL. Unit tests 27/27 pass.
+6. Current/next: Stage 8 (full APK build + push + CI verification) next.
+7. User action: **Pending** — real-device voice test (waveform, live
+   transcript, naturalness, latency numbers, engine list) and Khushi
+   service details for comparison. Nothing here is claimed fixed on-device.
+
 
 
 ## Stage 0 — Inspection + reconcile remote (done)
@@ -207,27 +236,38 @@ these updates automatically — the files in the repo are the record.
 - Verified: unit tests, JS syntax, `compileDebugKotlin`.
 - Unverified: actual Hindi/female voice output on a phone — Pending.
 
-## Stage 6 — Google Assistant-style voice conversation screen (added by new requirements)
-- Dedicated full-screen voice UI: listening animated waveform/audio-level,
-  live transcription, processing/speaking states, auto-process on speech
-  end, spoken AI replies, Stop/Retry/Close, mic-permission/error handling.
-  Text chat and all existing features preserved underneath.
-- Native tapping uses `android.speech.SpeechRecognizer` (partial results +
-  RMS level callbacks) with RecognizerIntent fallback; web keeps
-  `SpeechRecognition` interim results.
+## Stage 6 — Google Assistant-style voice conversation screen (done, device unverified)
+- Dedicated full-screen `#voiceScreen`: animated waveform (CSS bars +
+  RMS-level bar heights), listening/processing/speaking/idle states, live
+  transcription area, AI reply text, Stop/Retry/Close controls, engine
+  diagnostic button. Orb tap opens it; finishing speech auto-starts the
+  next listening turn while the screen/session is active. Text chat and
+  all existing features are preserved (screen is an overlay; HUD orb now
+  opens the voice screen instead of toggling recognition directly).
+- Native listening prefers `android.speech.SpeechRecognizer` (partial
+  results → live transcript, `onRmsChanged` → waveform level, final
+  results auto-processed) with the RecognizerIntent activity as fallback
+  when unavailable; web keeps `SpeechRecognition` interim results.
+  `stopListening()` bridge added; recognizer destroyed in `onDestroy`.
+- Verified: unit tests, JS syntax, `compileDebugKotlin`.
+- Unverified: real waveform/transcription/speech behaviour on a phone.
 
-## Stage 7 — Voice naturalness, latency measurement, engine inspection, Khushi comparison
-- Naturalness: sentence-chunked native TTS (QUEUE_ADD pacing), speech text
-  normalization (abbreviations/whitespace), gentler feminine pitch/rate.
-- Latency: measure tap/final-transcript → speech-start latency in the UI
-  (`performance.now()`), shown on the voice screen (no content recorded).
-- Engines/voices: `ttsStatus()` extended with default engine, engine list
-  (name+label) and a small Hindi-voice name sample for on-device inspection.
+## Stage 7 — Voice naturalness, latency measurement, engine inspection, Khushi comparison (instrumentation done, comparison Pending)
+- Naturalness: sentence-chunked native TTS (QUEUE_FLUSH then QUEUE_ADD),
+  speech-only abbreviation expansion (Dr./Mrs./e.g. …), whitespace
+  normalization, gentler feminine pitch 1.08 / rate 0.92 (was 1.14/0.96).
+- Latency: `performance.now()` measures speech-request→speech-start and
+  final-transcript→speech-start; shown on the voice screen (timings only).
+- Engines/voices: `ttsStatus()` now also returns `defaultEngine`, engine
+  list (name+label) and up to 5 Hindi voice names; shown by Test Voice
+  and the voice-screen diagnostic button.
 - Khushi voice service: **searched this repo — no Khushi integration,
   endpoint, credential, pricing or latency data exists here** (only the
   Hindi word "khushi" in a greeting). **Pending:** user to share how the
   Khushi service is accessed/what it costs. No service switch will happen
   without measured quality/latency/reliability comparison on device.
+- Unverified: perceived naturalness + measured latency values — Pending
+  real-device test (no device/emulator in this environment).
 
 ## Stage 8 — Automated tests + APK build + CI verification (planned)
 - Extended static tests per stage; final `assembleDebug` locally and via CI.
