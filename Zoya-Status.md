@@ -7,10 +7,11 @@
   single source of truth (sync script + Gradle task + CI gate); S2 Gemini
   model selector + 404/403 fallback + `google_search` REST fix; S3
   RECORD_AUDIO before native recognizer + listening-state fix.
-- Current task: Stage 5 — Hindi female voice selection scoring + Test
-  Voice diagnostic (Stage 4 committed just before this file's update).
-- Next: Stage 6 full tests + APK build + GitHub Actions verification.
-- Last verified: unit tests 20/20 pass; `node --check` pass;
+- Current task: Stage 6 — Assistant-style voice conversation screen
+  (Stage 5 committed just before this file's update).
+- Next: Stage 7 voice naturalness/latency/engine inspection + Khushi
+  comparison (Pending user details); Stage 8 tests/APK/CI; final report.
+- Last verified: unit tests 22/22 pass; `node --check` pass;
   `compileDebugKotlin` BUILD SUCCESSFUL (Gradle 8.9/JDK 17/SDK 35).
 - Pending (needs user/phone/valid key — not claimed working):
   1. Live Gemini call with user's own key (report exact `404: …` text).

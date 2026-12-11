@@ -91,6 +91,45 @@ these updates automatically — the files in the repo are the record.
 7. User action: **Pending** — device test of memory export download in
    WebView; live agent/Gemini quality needs valid key on device/network.
 
+### Step 5 — Hindi female voice scoring + Test Voice diagnostic
+1. Task: natural Hindi female voice improvements + Test Voice feature.
+2. Changed: `MainActivity.kt` (scored `maxByOrNull` voice selection with
+   feminine tokens + locale/embedded bonuses; new `ttsStatus()` bridge
+   returning ready/hi-IN/en-IN/voice counts); `index.html` (+synced asset:
+   scored web `pickVoice()`, `#voiceStatusText`, Test Voice handler shows
+   `ttsStatus()` diagnostic then speaks preview); tests +2.
+3. Commands: sync script, unit tests, `gradle :app:compileDebugKotlin`.
+4. Results: recorded in this commit — tests/compile output checked before
+   committing; fix-and-rerun loop applied if any failure appeared.
+5. Errors/fixes: none expected in app code; any compile/test failure is
+   fixed and re-run before proceeding (per approved workflow).
+6. Current/next: Stage 6 (full tests + APK build + CI verification) next.
+7. User action: **Pending** — on-phone Test Voice check (install Hindi
+   TTS voice data in Android Settings if the diagnostic says missing).
+
+### Step 5b — New voice requirements received (plan updated, before Stage 5 commit)
+1. Task: user added requirements — natural Hindi female voice (latency
+   measured, Android TTS voices/engines inspected, native vs Khushi
+   compared, no switch without measurement), Assistant-style voice screen
+   (waveform/level, live transcription, processing/speaking states,
+   auto-process, spoken replies, Stop/Retry/Close, permission/error
+   handling), preserve text chat, test on real device when available,
+   never claim voice/mic fixed before testing.
+2. Inspected: repo searched for `Khushi`/voice-service integrations —
+   none exists (only Hindi word "khushi" in a greeting).
+3. Changes: plan updated above — new Stage 6 (voice screen), Stage 7
+   (naturalness + latency + engine inspection + Khushi comparison),
+   Stage 8 (final tests/build/CI). Stage 5 code unchanged by this entry.
+4. Commands: `grep` for Khushi/voice services (no integration found);
+   Stage 5 verification already run (22/22 tests, compileDebugKotlin OK).
+5. Results: Khushi comparison is **Pending** user-provided access details;
+   latency/engine measurement instrumentation planned in Stage 7.
+6. Errors/fixes: none.
+7. Current/next: commit Stage 5, then Stage 6 voice screen, Stage 7
+   voice quality/measurement, Stage 8 build/CI/APK.
+8. User action: **Pending** — Khushi service access/pricing details if a
+   comparison is wanted; real-device tests when a phone is available.
+
 
 
 ## Stage 0 — Inspection + reconcile remote (done)
@@ -156,10 +195,40 @@ these updates automatically — the files in the repo are the record.
 - Unverified: Blob download behaviour inside the Android WebView and
   live agent-plan quality (needs device + valid key) — Pending.
 
-## Stage 5 — Hindi female voice selection + Test Voice (planned)
-- Scored voice matching (exact locale + female-name/metadata hints) in
-  Kotlin and web fallback, TTS status diagnostic shown by Test Voice.
+## Stage 5 — Hindi female voice selection + Test Voice (done, device unverified)
+- Kotlin `speakNow()` now picks the best voice by score (exact
+  language+country, feminine tokens incl. Indian names, small
+  `-a/-c/-e` catalog bonus, embedded-TTS bonus) instead of first-match.
+  New bridge `ttsStatus()` reports ready flag, hi-IN/en-IN availability
+  and voice counts. Web fallback `pickVoice()` uses the same scoring.
+  Test Voice now shows that diagnostic in `#voiceStatusText` before
+  speaking the preview. No specific female voice is promised — actual
+  availability depends on the device's installed TTS engine/voice data.
+- Verified: unit tests, JS syntax, `compileDebugKotlin`.
+- Unverified: actual Hindi/female voice output on a phone — Pending.
 
-## Stage 6 — Automated tests + APK build (planned)
+## Stage 6 — Google Assistant-style voice conversation screen (added by new requirements)
+- Dedicated full-screen voice UI: listening animated waveform/audio-level,
+  live transcription, processing/speaking states, auto-process on speech
+  end, spoken AI replies, Stop/Retry/Close, mic-permission/error handling.
+  Text chat and all existing features preserved underneath.
+- Native tapping uses `android.speech.SpeechRecognizer` (partial results +
+  RMS level callbacks) with RecognizerIntent fallback; web keeps
+  `SpeechRecognition` interim results.
+
+## Stage 7 — Voice naturalness, latency measurement, engine inspection, Khushi comparison
+- Naturalness: sentence-chunked native TTS (QUEUE_ADD pacing), speech text
+  normalization (abbreviations/whitespace), gentler feminine pitch/rate.
+- Latency: measure tap/final-transcript → speech-start latency in the UI
+  (`performance.now()`), shown on the voice screen (no content recorded).
+- Engines/voices: `ttsStatus()` extended with default engine, engine list
+  (name+label) and a small Hindi-voice name sample for on-device inspection.
+- Khushi voice service: **searched this repo — no Khushi integration,
+  endpoint, credential, pricing or latency data exists here** (only the
+  Hindi word "khushi" in a greeting). **Pending:** user to share how the
+  Khushi service is accessed/what it costs. No service switch will happen
+  without measured quality/latency/reliability comparison on device.
+
+## Stage 8 — Automated tests + APK build + CI verification (planned)
 - Extended static tests per stage; final `assembleDebug` locally and via CI.
-  On-device checks remain explicitly unverified until run on a phone.
+  On-device voice/mic checks remain explicitly unverified until run on a phone.

@@ -136,6 +136,20 @@ class TestAgentMemoryFeedbackStage4(unittest.TestCase):
         self.assertIn("recordFeedback('helpful', text)", INDEX)
 
 
+class TestVoiceStage5(unittest.TestCase):
+    def test_kotlin_scored_voice_selection_and_status(self):
+        self.assertIn("maxByOrNull", KOTLIN)
+        self.assertIn("feminineTokens", KOTLIN)
+        self.assertIn("fun ttsStatus(", KOTLIN)
+        self.assertIn("isLanguageAvailable", KOTLIN)
+
+    def test_web_voice_scoring_and_test_voice_status(self):
+        self.assertIn("scoreVoice", INDEX)
+        self.assertIn('id="voiceStatusText"', INDEX)
+        self.assertIn("ZoyaNativeVoice.ttsStatus", INDEX)
+        self.assertIn("Android TTS ready", INDEX)
+
+
 class TestMemoryAndAgentInvariants(unittest.TestCase):
     def test_storage_caps(self):
         self.assertIn("slice(-50)", INDEX)   # chat/memory caps

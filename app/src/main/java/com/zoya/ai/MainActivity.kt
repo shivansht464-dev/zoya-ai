@@ -166,18 +166,28 @@ class MainActivity : Activity() {
                 reportTtsError("Selected language voice data is not installed. Install Hindi/English TTS voice data.")
                 return
             }
-            val voices = engine.voices.orEmpty().filter {
-                it.locale.language.equals(locale.language, ignoreCase = true)
-            }
-            val chosen = if (request.voiceStyle == "feminine") {
-                voices.firstOrNull {
-                    val name = it.name.lowercase(Locale.ROOT)
-                    name.contains("female") || name.contains("fem") || name.contains("woman") ||
-                        name.contains("girl") || name.contains("hia") || name.contains("salli") ||
-                        name.contains("jenny") || name.contains("aria")
-                } ?: voices.firstOrNull()
-            } else {
-                voices.firstOrNull { it.locale.country == locale.country } ?: voices.firstOrNull()
+            // Scored voice selection: exact locale first, then (for the
+            // feminine style) female-name/metadata hints. Device voice
+            // catalogs vary widely, so this picks the best available match
+            // instead of assuming a specific voice name exists.
+            val feminineTokens = listOf(
+                "female", "fem", "woman", "girl", "hia", "salli", "jenny",
+                "aria", "priya", "heera", "kajal", "zira"
+            )
+            val chosen = engine.voices.orEmpty().maxByOrNull { voice ->
+                var score = 0
+                if (voice.locale.language.equals(locale.language, ignoreCase = true)) score += 50
+                if (locale.country.isNotBlank() &&
+                    voice.locale.country.equals(locale.country, ignoreCase = true)) score += 50
+                val name = voice.name.lowercase(Locale.ROOT)
+                if (request.voiceStyle == "feminine" &&
+                    feminineTokens.any { name.contains(it) }) score += 40
+                // Google's catalog commonly ends female Standard/Wavenet
+                // voices in -a/-c/-e (e.g. hi-in-standard-a); small bonus only.
+                if (request.voiceStyle == "feminine" &&
+                    (name.endsWith("-a") || name.endsWith("-c") || name.endsWith("-e"))) score += 10
+                if (voice.features.contains("embedded_tts")) score += 5
+                score
             }
             if (chosen != null) engine.voice = chosen
             engine.setPitch(request.pitch.coerceIn(0.5f, 2.0f))
@@ -239,6 +249,26 @@ class MainActivity : Activity() {
                 rate
             )
             runOnUiThread { speakNow(request) }
+        }
+
+        @JavascriptInterface
+        fun ttsStatus(): String {
+            val engine = textToSpeech
+            if (engine == null || !ttsReady) return JSONObject().put("ready", false).toString()
+            fun available(tag: String): Int = try {
+                engine.isLanguageAvailable(Locale.forLanguageTag(tag))
+            } catch (_: Exception) {
+                -2
+            }
+            val voices = engine.voices.orEmpty()
+            return JSONObject()
+                .put("ready", true)
+                .put("hi-IN", available("hi-IN"))
+                .put("en-IN", available("en-IN"))
+                .put("voices", voices.size)
+                .put("hindiVoices", voices.count { it.locale.language == "hi" })
+                .put("englishVoices", voices.count { it.locale.language == "en" })
+                .toString()
         }
 
         @JavascriptInterface

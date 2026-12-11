@@ -255,6 +255,7 @@
           </select>
           <p class="text-[11px] text-slate-400 mt-1">Actual voice options depend on Android Text-to-Speech and installed Hindi voice data.</p>
           <button id="testVoiceBtn" type="button" class="mt-2 px-3 py-2 rounded-lg bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Test Zoya Voice</button>
+          <p id="voiceStatusText" class="text-[11px] text-slate-400 mt-1">Test Voice dabane par is device ki TTS/voice availability yahan dikhegi.</p>
         </div>
         <div class="flex items-center justify-between pt-1">
           <div>
@@ -755,18 +756,28 @@
 
       function pickVoice(langCode) {
         if (!availableVoices.length) loadVoices();
+        if (!availableVoices.length) return null;
         const pref = (langCode || 'en-IN').toLowerCase();
-        const sameLanguage = availableVoices.filter(v => v.lang.toLowerCase().startsWith(pref.split('-')[0]));
-        const feminine = settings.voiceStyle === 'feminine'
-          ? sameLanguage.find(v => /female|fem|woman|girl|salli|jenny|aria|hia/i.test(v.name || ''))
-          : null;
-        return feminine
-          || availableVoices.find(v => v.lang.toLowerCase() === pref)
-          || sameLanguage[0]
-          || availableVoices.find(v => v.lang.toLowerCase().startsWith('en-in'))
-          || availableVoices.find(v => v.lang.toLowerCase().startsWith('en'))
-          || availableVoices[0]
-          || null;
+        const prefLang = pref.split('-')[0];
+        // Scored selection (mirrors the Kotlin bridge): exact locale first,
+        // then female-name hints for the feminine style. Voice catalogs vary
+        // by device/browser, so no specific voice name is assumed to exist.
+        const scoreVoice = (voice) => {
+          let score = 0;
+          const lang = (voice.lang || '').toLowerCase();
+          if (lang === pref) score += 50;
+          if (lang.startsWith(prefLang)) score += 30;
+          if (lang.startsWith('en-in')) score += 10;
+          else if (lang.startsWith('en')) score += 5;
+          const name = (voice.name || '').toLowerCase();
+          if (settings.voiceStyle === 'feminine') {
+            if (/female|fem|woman|girl|salli|jenny|aria|hia|priya|heera|kajal|zira/i.test(name)) score += 40;
+            if (/-(a|c|e)$/.test(name)) score += 10;
+          }
+          return score;
+        };
+        return availableVoices.reduce((best, voice) =>
+          (!best || scoreVoice(voice) > scoreVoice(best)) ? voice : best, null);
       }
 
       function speakText(text, forceSpeak) {
@@ -1677,6 +1688,24 @@ Optionally append ONE tag at the end if needed:
 
       document.getElementById('testVoiceBtn').addEventListener('click', () => {
         unlockSpeech();
+        const statusEl = document.getElementById('voiceStatusText');
+        let status = 'Voice preview ready hai.';
+        if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.ttsStatus === 'function') {
+          try {
+            const info = JSON.parse(window.ZoyaNativeVoice.ttsStatus());
+            status = info.ready
+              ? `Android TTS ready • kul voices: ${info.voices} • Hindi: ${info.hindiVoices} • English: ${info.englishVoices} • hi-IN data: ${info['hi-IN'] >= 0 ? 'available' : 'missing'} • en-IN data: ${info['en-IN'] >= 0 ? 'available' : 'missing'}`
+              : 'Android TTS abhi ready nahi hai. Kuch der baad Test Voice karein, ya Android Settings mein TTS engine/voice data (Hindi) install karein.';
+          } catch (e) {
+            status = 'Android TTS status check nahi ho paya; preview phir bhi try kar rahi hoon.';
+          }
+        } else if ('speechSynthesis' in window) {
+          loadVoices();
+          status = availableVoices.length
+            ? `Web speech voices available: ${availableVoices.length} (chuni hui: ${(pickVoice(settings.languageCode) || {}).name || 'default'})`
+            : 'Web speech voices abhi load nahi hue hain — browser/Android TTS settings mein Hindi voice data check karein.';
+        }
+        if (statusEl) statusEl.textContent = status;
         speakText('Namaste! Main Zoya hoon. Kya main aapki madad kar sakti hoon?', true);
       });
 
