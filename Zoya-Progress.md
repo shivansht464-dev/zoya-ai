@@ -26,9 +26,21 @@ device and/or a valid provider API key (never commit or share keys).
   tests pass (see Stage 1 test run in commit/PR description).
 - Unverified: GitHub Actions result for this exact commit (checked after push).
 
-## Stage 2 — Gemini 404 fix (planned)
-- Model selector + 404/403 fallback chain, `google_search` REST tool field
-  for Gemini 3.x, agent-mode retry without grounding on free-tier failures.
+## Stage 2 — Gemini 404 fix (done, live call unverified)
+- Root cause assessment: `gemini-3.5-flash-lite` is a real stable model
+  (official docs), so a 404 with a valid key is per-key/project model
+  access, not a URL typo. Auth (`?key=` and `x-goog-api-key`) both valid.
+- Fix: Settings now has a Gemini model selector (persisted as
+  `settings.geminiModel`, default `gemini-3.5-flash-lite`). `callCloudAi`
+  tries the selected model, then fallbacks (3.5-flash-lite, 3.6-flash,
+  3.8-flash, 2.5-flash-lite) on 404/403, and surfaces the last Google error
+  detail incl. model name. Agent grounding now uses the raw-REST field
+  `google_search` (was SDK spelling `googleSearch`) and retries the same
+  model without tools if grounding is unavailable for the key/tier.
+- Verified: unit tests (fallback chain, REST field, header auth), JS syntax.
+- Unverified: a live successful Gemini call — requires the user's own valid
+  key on a device/network; dummy-key probes return 400 API_KEY_INVALID for
+  every model, proving auth is checked before model existence.
 
 ## Stage 3 — Microphone permission + voice input/output fixes (planned)
 - RECORD_AUDIO request before native recognizer, listening-cancel state fix,

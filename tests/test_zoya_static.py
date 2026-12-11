@@ -83,6 +83,29 @@ class TestAndroidWiring(unittest.TestCase):
         self.assertIn("assembleDebug", WORKFLOW)
 
 
+class TestGeminiFix(unittest.TestCase):
+    def test_model_selector_and_fallback_chain(self):
+        self.assertIn('id="setGeminiModel"', INDEX)
+        for model in ["gemini-3.5-flash-lite", "gemini-3.6-flash",
+                      "gemini-3.8-flash", "gemini-2.5-flash-lite"]:
+            self.assertIn(model, INDEX)
+        self.assertIn("geminiModel", INDEX)
+        # 404/403 model-access errors fall through to the next model.
+        self.assertIn("res.status === 404 || res.status === 403", INDEX)
+
+    def test_rest_grounding_field_is_google_search(self):
+        self.assertIn("{ google_search: {} }", INDEX)
+        self.assertNotIn("{ googleSearch: {} }", INDEX)
+
+    def test_agent_grounding_fallback_without_tools(self):
+        self.assertIn("groundingAttempts", INDEX)
+        self.assertIn("Live Google Search grounding is unavailable", INDEX)
+
+    def test_api_key_sent_in_header_not_url(self):
+        self.assertNotIn("generateContent?key=", INDEX)
+        self.assertIn("'x-goog-api-key': settings.apiKey", INDEX)
+
+
 class TestMemoryAndAgentInvariants(unittest.TestCase):
     def test_storage_caps(self):
         self.assertIn("slice(-50)", INDEX)   # chat/memory caps

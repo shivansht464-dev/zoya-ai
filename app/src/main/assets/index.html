@@ -221,9 +221,19 @@
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1" for="setProvider">Smart AI Provider</label>
           <select id="setProvider" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none">
-            <option value="GEMINI">Google Gemini (gemini-3.5-flash-lite)</option>
+            <option value="GEMINI">Google Gemini (model below)</option>
             <option value="OPENAI">OpenAI (gpt-4o-mini)</option>
           </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1" for="setGeminiModel">Gemini Model</label>
+          <select id="setGeminiModel" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none">
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (fast, low-cost)</option>
+            <option value="gemini-3.6-flash">Gemini 3.6 Flash</option>
+            <option value="gemini-3.8-flash">Gemini 3.8 Flash (latest)</option>
+            <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (older API keys)</option>
+          </select>
+          <p class="text-[11px] text-slate-400 mt-1">Agar chune hue model par 404/403 aaye (kuch API keys ko har model access nahi hota), Zoya khud dusre model par retry karegi.</p>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1" for="setApiKey">API Key (Advance AI Brain)</label>
@@ -345,6 +355,7 @@
         assistantName: 'Zoya',
         userName: 'Boss',
         provider: 'GEMINI',
+        geminiModel: 'gemini-3.5-flash-lite',
         apiKey: '',
         languageCode: 'hi-IN',
         voiceStyle: 'feminine',
@@ -1099,43 +1110,66 @@ Optionally append ONE tag at the end if needed:
         const recentHistory = chatHistory.slice(-8);
 
         if (settings.provider === 'GEMINI') {
-          const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
           const contents = recentHistory.map(m => ({
             role: m.isUser ? 'user' : 'model',
             parts: [{ text: m.text }]
           }));
-          const requestBody = {
-            systemInstruction: { parts: [{ text: sysPrompt }] },
-            contents
-          };
-          // Gemini's built-in Google Search grounding is enabled only for Agent mode.
-          if (mode === 'agent') requestBody.tools = [{ googleSearch: {} }];
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': settings.apiKey
-            },
-            body: JSON.stringify(requestBody)
-          });
-          if (!res.ok) {
-            let detail = '';
-            try { const errorData = await res.json(); detail = errorData.error?.message || ''; } catch (e) {}
-            throw new Error(`Gemini API ${res.status}${detail ? ': ' + detail : ''}`);
+          // A 404/403 from generateContent usually means this API key/project
+          // has no access to that model (not a typo in the URL). Try the
+          // user-selected model first, then known fallbacks, instead of
+          // failing permanently on one hardcoded model name.
+          const preferredModel = settings.geminiModel || 'gemini-3.5-flash-lite';
+          const geminiModels = [...new Set([
+            preferredModel, 'gemini-3.5-flash-lite', 'gemini-3.6-flash',
+            'gemini-3.8-flash', 'gemini-2.5-flash-lite'
+          ])];
+          let lastError = null;
+          for (const model of geminiModels) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+            // Agent mode: first try with Google Search grounding, and if that
+            // is unavailable for this key/tier, retry the same model without
+            // tools so planning still works. Raw REST for Gemini 3.x uses
+            // `google_search` (the JS SDK spelling `googleSearch` is not REST).
+            const groundingAttempts = mode === 'agent' ? [true, false] : [false];
+            for (const useGrounding of groundingAttempts) {
+              const requestBody = {
+                systemInstruction: { parts: [{ text: sysPrompt }] },
+                contents
+              };
+              if (useGrounding) requestBody.tools = [{ google_search: {} }];
+              const res = await fetch(url, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': settings.apiKey
+                },
+                body: JSON.stringify(requestBody)
+              });
+              if (!res.ok) {
+                let detail = '';
+                try { const errorData = await res.json(); detail = errorData.error?.message || ''; } catch (e) {}
+                lastError = new Error(`Gemini API ${res.status} (${model})${detail ? ': ' + detail : ''}`);
+                if (useGrounding) continue; // retry same model without grounding
+                if (res.status === 404 || res.status === 403) break; // try next model
+                throw lastError;
+              }
+              const data = await res.json();
+              const candidate = data.candidates?.[0];
+              const answer = candidate?.content?.parts?.map(part => part.text || '').join('').trim() || 'No response.';
+              if (mode !== 'agent') return answer;
+              const grounding = candidate?.groundingMetadata || {};
+              const queries = Array.isArray(grounding.webSearchQueries) ? grounding.webSearchQueries : [];
+              const sources = (grounding.groundingChunks || [])
+                .filter(chunk => chunk.web && /^https?:\/\//i.test(chunk.web.uri || ''))
+                .map((chunk, index) => (index + 1) + '. ' + (chunk.web.title || 'Web source') + ' — ' + chunk.web.uri);
+              const researchNotes = [];
+              if (queries.length) researchNotes.push('Search queries: ' + queries.join('; '));
+              if (sources.length) researchNotes.push('Sources:\n' + [...new Set(sources)].join('\n'));
+              if (!useGrounding) researchNotes.push('Live Google Search grounding is unavailable for this API key/tier; verify important facts independently.');
+              return researchNotes.length ? answer + '\n\n' + researchNotes.join('\n') : answer + '\n\nLive search sources were not returned; verify important facts independently.';
+            }
           }
-          const data = await res.json();
-          const candidate = data.candidates?.[0];
-          const answer = candidate?.content?.parts?.map(part => part.text || '').join('').trim() || 'No response.';
-          if (mode !== 'agent') return answer;
-          const grounding = candidate?.groundingMetadata || {};
-          const queries = Array.isArray(grounding.webSearchQueries) ? grounding.webSearchQueries : [];
-          const sources = (grounding.groundingChunks || [])
-            .filter(chunk => chunk.web && /^https?:\/\//i.test(chunk.web.uri || ''))
-            .map((chunk, index) => (index + 1) + '. ' + (chunk.web.title || 'Web source') + ' — ' + chunk.web.uri);
-          const researchNotes = [];
-          if (queries.length) researchNotes.push('Search queries: ' + queries.join('; '));
-          if (sources.length) researchNotes.push('Sources:\n' + [...new Set(sources)].join('\n'));
-          return researchNotes.length ? answer + '\n\n' + researchNotes.join('\n') : answer + '\n\nLive search sources were not returned; verify important facts independently.';
+          throw lastError || new Error('Gemini API request failed');
         } else {
           const messages = [{ role: 'system', content: sysPrompt }].concat(
             recentHistory.map(m => ({ role: m.isUser ? 'user' : 'assistant', content: m.text }))
@@ -1488,6 +1522,7 @@ Optionally append ONE tag at the end if needed:
         document.getElementById('setAssistantName').value = settings.assistantName;
         document.getElementById('setUserName').value = settings.userName;
         document.getElementById('setProvider').value = settings.provider;
+        document.getElementById('setGeminiModel').value = settings.geminiModel || 'gemini-3.5-flash-lite';
         document.getElementById('setApiKey').value = settings.apiKey;
         document.getElementById('setLang').value = settings.languageCode;
         document.getElementById('setVoiceStyle').value = settings.voiceStyle || 'feminine';
@@ -1581,6 +1616,7 @@ Optionally append ONE tag at the end if needed:
           assistantName: document.getElementById('setAssistantName').value.trim() || 'Zoya',
           userName: document.getElementById('setUserName').value.trim() || 'Boss',
           provider: document.getElementById('setProvider').value,
+          geminiModel: document.getElementById('setGeminiModel').value || 'gemini-3.5-flash-lite',
           apiKey: document.getElementById('setApiKey').value.trim(),
           languageCode: document.getElementById('setLang').value,
           voiceStyle: document.getElementById('setVoiceStyle').value,
