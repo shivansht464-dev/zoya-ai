@@ -3,6 +3,79 @@
 Verified = actually run/observed here. Unverified = needs a real Android
 device and/or a valid provider API key (never commit or share keys).
 `main` is never modified and the PR is never merged from this work.
+This file is updated after every significant step for review.
+No claim is made that ChatGPT (or any external reviewer) has received
+these updates automatically — the files in the repo are the record.
+
+## Detailed step log
+
+### Step 0 — Full inspection (before any change)
+1. Task: inspect Android app, web assets, voice I/O, Gemini integration,
+   memory, agent, build config, tests; explain Gemini 404 + mic/TTS failures.
+2. Inspected: `MainActivity.kt`, `AndroidManifest.xml`, `app/build.gradle`,
+   root+asset `index.html`/`sw.js`/`manifest.json`, CI workflow, docs,
+   git history (incl. `ac46239`, `5a62745`, `5f64bcd`).
+3. Changes: none (read-only; temp APK build in a copy outside the repo).
+4. Commands: `git log/status`, `cmp`/`diff` root vs assets, `node --check`
+   on extracted inline JS (pass), dummy-key Gemini probes (400
+   API_KEY_INVALID for every model), official Gemini docs fetched,
+   `gh run list` (see below).
+5. Results: root≠asset at `5f64bcd` → CI `cmp` gate fails (runs
+   48647932066/48647987554 = failure; last success `2a2169d`); packaged APK
+   therefore lacked header-auth fix + Test Voice button. No tests existed.
+   No hardcoded key-shaped secrets found (count-only scan).
+6. Errors/fixes: none in code; local HEAD was behind remote `3d10a16`.
+7. Current/next: report delivered → then user approved development.
+8. User action: none at that point.
+
+### Step 1 — Reconcile + Stage 1 single-source-of-truth (commit a0f1d47)
+1. Task: fetch/reconcile remote `3d10a16`; make root the single source.
+2. Inspected/changed: backup copy made outside repo first; changed
+   `scripts/sync-android-assets.py` (new), `app/build.gradle` (Gradle
+   `syncWebAssets` Copy task on `preBuild`), `.github/workflows/
+   build-android-apk.yml` (sync `--check` + unittest step), `.gitignore`
+   (new), `tests/test_zoya_static.py` (new), `Zoya-Progress.md` (new);
+   asset `sw.js` refreshed from root by the sync script.
+3. Commands: `git fetch`, `git merge --ff-only origin/zoya-agent-improvements`
+   (fast-forward, 1 commit, asset only), sync script + `--check`,
+   `python3 -m unittest discover -s tests -v`.
+4. Results: 11/11 tests pass; JS syntax pass; assets byte-identical.
+5. Errors/fixes: none. (Remote CI run 48728028174 for `3d10a16` = success.)
+6. Current/next: Stage 2 Gemini.
+7. User action: none.
+
+### Step 2 — Gemini 404 fix (commit 081112e)
+1. Task: diagnose/fix Gemini 404 safely (no key used/exposed).
+2. Changed: `index.html` (+ synced asset): Gemini model selector in
+   Settings (`setGeminiModel`, persisted `settings.geminiModel`), fallback
+   chain on 404/403 (selected → 3.5-flash-lite → 3.6-flash → 3.8-flash →
+   2.5-flash-lite), REST tool field `google_search`, agent retry without
+   grounding; `tests/test_zoya_static.py` (+4 Gemini tests).
+3. Commands: sync script, `python3 -m unittest discover -s tests -v`.
+4. Results: 15/15 tests pass.
+5. Errors/fixes: dummy-key probes prove auth precedes model checks, so a
+   live 404 cannot be reproduced without a valid user key (see Pending).
+6. Current/next: Stage 3 mic/TTS.
+7. User action: **Pending** — report the exact `Gemini API 404: …` suffix
+   shown in chat + test with own key on device (key must not be shared).
+
+### Step 3 — Mic permission + voice input/output (commit 3903986)
+1. Task: fix mic permission + voice input/output issues.
+2. Changed: `MainActivity.kt` (RECORD_AUDIO request code 4104 before
+   native recognizer, `pendingNativeSpeechLanguage`, extracted
+   `launchRecognizer()`, specific denial error), `AndroidManifest.xml`
+   (`RECOGNIZE_SPEECH` in `<queries>`), `index.html` (`nativeListening`
+   guard vs double-launch), tests (+1), progress.
+3. Commands: sync script, unit tests, `gradle :app:compileDebugKotlin`
+   (Gradle 8.9 + JDK 17, SDK 35).
+4. Results: 16/16 tests pass; `compileDebugKotlin` BUILD SUCCESSFUL
+   (only pre-existing deprecation warnings).
+5. Errors/fixes: local Gradle 8.9 zip extraction/`chmod +x` path errors
+   (tooling only, absolute paths used; code unchanged) → re-ran, passed.
+6. Current/next: **Stage 4 (Agent Brain / memory / feedback) is current.**
+7. User action: **Pending** — phone test of mic permission flow + recognizer.
+
+
 
 ## Stage 0 — Inspection + reconcile remote (done)
 - Verified: inspected full repo (WebView shell, web app, Gemini/OpenAI calls,
