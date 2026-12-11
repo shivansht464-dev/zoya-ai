@@ -1231,6 +1231,7 @@
           || contacts.find(c => names.some(n => String(c.name || '').toLowerCase().includes(n) || n.includes(String(c.name || '').toLowerCase().trim())));
       }
 
+      // ===PURE-TESTABLE-START===
       function normalizeVoiceCommand(rawText) {
         let text = String(rawText || '').normalize('NFKC').trim();
         const replacements = [
@@ -1244,7 +1245,7 @@
         return text.replace(/[।,!?]+/g, ' ').replace(/\\s+/g, ' ').trim();
       }
 
-      // ===PURE-TESTABLE-START===
+
       // Pure helpers (no DOM/state) — exercised directly by tests.
       function normalizePhoneDigits(raw, defaultCountry) {
         let digits = String(raw || '').replace(/\D/g, '');
