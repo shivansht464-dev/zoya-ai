@@ -1,32 +1,29 @@
 # Zoya AI — Latest Status (concise)
 
 - Branch: `zoya-agent-improvements` only. `main` untouched, PR not merged.
-- HEAD: stages S1 `a0f1d47` → S2 `081112e` → S3 `3903986` → record `ada0eba`
-  → S4 `4380b90` → S5 `f4b02fc` → S6–7 `783a39f` → S8 record `3b858da`,
-  plus this final docs commit (identical app code, fresh CI run).
-- Done: inspection + ff to `3d10a16`; single-source assets (sync script +
-  Gradle task + CI gate); Gemini model selector + 404/403 fallback +
-  `google_search` REST fix; RECORD_AUDIO native flow; Assistant-style
-  voice screen (waveform/RMS level, live transcript, processing/speaking,
-  Stop/Retry/Close); sentence-chunked natural TTS pacing + gentler
-  pitch/rate; latency measurement shown on voice screen; TTS engine/
-  voice inspection (`ttsStatus`); agent plan verification, ranked memory
-  retrieval, memory edit/export, feedback context.
-- Current task: JARVIS J1-J4 done in code (device tests Pending). Advanced A1-A4 done in code; final CI verification + report next (see Progress Step A4).
-- Previous ZIP/Zoya work remains at run 46 above; no main/PR merge.
-- Last verified: unit tests 27/27 pass; `node --check` pass; local
-  `assembleDebug` BUILD SUCCESSFUL; **GitHub Actions run 48736203420
-  (#45, commit 3b858da) = success** (sync check, JS syntax, unit tests,
-  APK build, artifact + release publish).
-- APK (run 45): https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-45.apk
-- Pending (user/phone/key needed — NOT claimed working):
-  1. Install APK on a real phone; test voice screen (waveform, live
-     transcript), voice naturalness, latency values, engine diagnostic.
-  2. Gemini live call with user's own key (share only error text, never
-     the key); report any remaining `404: …` suffix.
-  3. Khushi voice-service comparison — no Khushi integration/endpoint/
-     pricing exists in this repo; needs user-provided service details.
-     No switch without measured quality/latency/reliability.
-  4. Memory export download behaviour inside the Android WebView.
-- Note: files are kept in-repo for review; no automatic delivery to
-  ChatGPT or any external system is claimed.
+- HEAD: JARVIS J0-J4 (`7335130`..`0479e0e`) → Advanced A1-A4
+  (`23aefeb`, `8f26563`, `0e1e802`, `be46dc1`) + this final docs commit.
+- Done (code + automated tests): single-source assets; Gemini fallback;
+  Assistant-style voice screen; YouTube Hindi/Hinglish playback bridge;
+  WhatsApp contact+message parsing with wa.me prefill confirmation;
+  direct ACTION_CALL phone bridge with CALL_PHONE permission; Jarvis/
+  Neelima modes on one Master pipeline; Master Agent classify/plan +
+  agent/tool registries (Settings UI); categorized memory + search;
+  tasks system; outcome audit/learning loop; multi-result Wikipedia
+  research; text-file intelligence (binary formats clearly Pending).
+- Last verified: **40/40 unit tests pass** (incl. Node-executed pure
+  parsers/classifiers); local `assembleDebug` BUILD SUCCESSFUL;
+  **GitHub Actions run 48741658260 (#47) = success**.
+- APK (run 47): https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-47.apk
+- Pending (needs phone/key/user info — NOT claimed working):
+  1. On-phone: voice quality/naturalness (Neelima availability per
+     engine), live transcript/waveform, latency values in ms.
+  2. On-phone: YouTube video actually starts playing; WhatsApp message
+     prefilled and Send tap works; direct call connects after permission.
+  3. Gemini live call with user's own key (share only error text).
+  4. Khushi/external TTS comparison (no endpoint/pricing in repo);
+     no service switch without measured quality/latency/reliability.
+  5. Binary file parsers (PDF/DOCX/XLSX/ZIP/images), sandboxed coding
+     agent, calendar integration, encrypted-at-rest storage, backend
+     key proxy — documented in ARCHITECTURE.md, not faked.
+- Note: files kept in-repo for review; no automatic delivery claimed.

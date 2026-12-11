@@ -521,8 +521,9 @@ these updates automatically — the files in the repo are the record.
 4. Results: sync OK; 40/40 tests pass; BUILD SUCCESSFUL in 2m;
    `app-debug.apk` 1.3M; packaged `assets/index.html` contains voice
    screen, YouTube/call bridges, modes, registries, file intelligence
-   and task parsers (20 grep hits). CI verification appended after the
-   Actions run for this commit completes (run + APK link recorded).
+   and task parsers (20 grep hits). **CI verified:** GitHub Actions run
+   48741658260 (#47) for be46dc1 = success (sync, JS syntax, 40 tests,
+   assembleDebug, publish). APK: Zoya-AI-47.apk (1,312,078 bytes) https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-47.apk — this docs commit triggers an identical-code run; confirm newest run in Actions list.
 5. Errors/fixes: none in this step.
 6. Current/next: push, watch CI, append CI result, final report, stop.
 7. User action: Pending — install APK on real phone and run device
