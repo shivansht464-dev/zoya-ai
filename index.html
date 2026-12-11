@@ -346,10 +346,14 @@
 
       <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
         <h3 class="text-sm font-bold text-white">File Intelligence (text files)</h3>
-        <p class="text-[11px] text-slate-400">Text files select karein (.txt/.md/.json/.csv/code, max 200KB): size, lines, JSON/CSV jaanch aur preview dikhega. PDF/DOCX/XLSX/ZIP/images ke native parsers abhi Pending hain.</p>
+        <p class="text-[11px] text-slate-400">Text files select karein (.txt/.md/.json/.csv/code, max 200KB): size, lines, JSON/CSV jaanch aur preview dikhega. PDF/DOCX/XLSX/ZIP ke parsers alag se aayenge; images ke liye neeche Vision picker hai.</p>
         <input id="fileInput" type="file" accept=".txt,.md,.json,.csv,.js,.kt,.java,.html,.xml,.log,text/plain,application/json,text/csv" class="w-full text-xs text-slate-300" />
         <p id="fileResult" class="text-xs text-slate-300 whitespace-pre-wrap">Koi file select nahi ki.</p>
         <button id="askFileBtn" type="button" class="w-full py-2 rounded-xl bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Ask Zoya about this file</button>
+        <p class="text-[11px] text-slate-400 pt-1">Vision: image select karein (PNG/JPG/WebP/GIF, max 1.5MB), sawaal chat box mein likhein, phir Ask dabayein. Image sirf tabhi AI ko jayegi jab aap Ask dabayein; API key Settings mein honi chahiye.</p>
+        <input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="w-full text-xs text-slate-300" />
+        <p id="imageResult" class="text-xs text-slate-300 whitespace-pre-wrap">Koi image select nahi ki.</p>
+        <button id="askImageBtn" type="button" class="w-full py-2 rounded-xl bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Ask Zoya about image</button>
       </div>
 
       <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
@@ -500,6 +504,7 @@
       if (!Array.isArray(tasks)) tasks = [];
       tasks = tasks.filter(item => item && typeof item.text === 'string').slice(-100);
       let lastFileAnalysis = null;
+      let pendingImage = null;
       let taskOutcomes = safeRead(STORAGE_OUTCOMES, []);
       if (!Array.isArray(taskOutcomes)) taskOutcomes = [];
       taskOutcomes = taskOutcomes.filter(item => item && typeof item.intent === 'string' && typeof item.success === 'boolean').slice(-50);
@@ -1439,6 +1444,20 @@
           return '';
         }
       }
+      function validateImageForVision(meta) {
+        const m = meta || {};
+        let mime = String(m.mimeType || '').toLowerCase();
+        if (!mime || mime === 'application/octet-stream') {
+          const name = String(m.name || '').toLowerCase();
+          if (name.endsWith('.png')) mime = 'image/png';
+          else if (name.endsWith('.jpg') || name.endsWith('.jpeg')) mime = 'image/jpeg';
+          else if (name.endsWith('.webp')) mime = 'image/webp';
+          else if (name.endsWith('.gif')) mime = 'image/gif';
+        }
+        if (!/^image\/(png|jpeg|webp|gif)$/.test(mime)) return { ok: false, reason: 'unsupported-type', mimeType: mime };
+        if (Number(m.size || 0) > 1500000) return { ok: false, reason: 'too-large', mimeType: mime };
+        return { ok: true, mimeType: mime };
+      }
       // ===PURE-TESTABLE-END===
 
       function analyzeUrlSafety(urlStr) {
@@ -1799,6 +1818,12 @@ Optionally append ONE tag at the end if needed:
             role: m.isUser ? 'user' : 'model',
             parts: [{ text: m.text }]
           }));
+          if (image && image.data) {
+            if (!contents.length) contents.push({ role: 'user', parts: [{ text: prompt }] });
+            contents[contents.length - 1].parts.push({
+              inlineData: { mimeType: image.mimeType || 'image/jpeg', data: image.data }
+            });
+          }
           // A 404/403 from generateContent usually means this API key/project
           // has no access to that model (not a typo in the URL). Try the
           // user-selected model first, then known fallbacks, instead of
@@ -1888,6 +1913,13 @@ Optionally append ONE tag at the end if needed:
           const messages = [{ role: 'system', content: sysPrompt }].concat(
             recentHistory.map(m => ({ role: m.isUser ? 'user' : 'assistant', content: m.text }))
           );
+          if (image && image.data && messages.length > 1) {
+            const lastMessage = messages[messages.length - 1];
+            lastMessage.content = [
+              { type: 'text', text: String(lastMessage.content || '') },
+              { type: 'image_url', image_url: { url: `data:${image.mimeType || 'image/jpeg'};base64,${image.data}` } }
+            ];
+          }
           if (onToken && mode !== 'agent') {
             try {
               const sres = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -2613,7 +2645,7 @@ Optionally append ONE tag at the end if needed:
         if (!file) return;
         if (/\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|jpg|jpeg|png|gif|mp3|mp4)$/i.test(file.name)) {
           lastFileAnalysis = null;
-          if (el) el.textContent = `${file.name}: ye binary format abhi supported nahi hai. Text file (.txt/.md/.json/.csv/code) select karein — PDF/DOCX/XLSX/ZIP/images ke native parsers Pending hain.`;
+          if (el) el.textContent = `${file.name}: ye binary format abhi supported nahi hai. Text file (.txt/.md/.json/.csv/code) select karein — images ke liye neeche Vision picker hai; PDF/DOCX/XLSX/ZIP parsers alag stage mein aayenge.`;
           return;
         }
         if (file.size > 200 * 1024) {
@@ -2646,6 +2678,75 @@ Optionally append ONE tag at the end if needed:
         commandInput.value = `File ${lastFileAnalysis.name} ke baare mein: ${lastFileAnalysis.preview} Mera sawaal: `;
         commandInput.focus();
         showToast('File preview chat mein daal diya — sawaal likhkar bhejein. Preview sirf Send par hi AI ko jayega.');
+      });
+      document.getElementById('imageInput').addEventListener('change', async (event) => {
+        const file = event.target.files && event.target.files[0];
+        const el = document.getElementById('imageResult');
+        if (!file) return;
+        const validation = validateImageForVision({ name: file.name, mimeType: file.type, size: file.size });
+        if (!validation.ok) {
+          pendingImage = null;
+          if (el) el.textContent = validation.reason === 'too-large'
+            ? `${file.name}: image bahut badi hai (1.5MB limit). Chhoti image select karein.`
+            : `${file.name}: ye image type supported nahi hai. PNG/JPG/WebP/GIF select karein.`;
+          return;
+        }
+        try {
+          const buffer = typeof file.arrayBuffer === 'function'
+            ? await file.arrayBuffer()
+            : await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsArrayBuffer(file);
+              });
+          const bytes = new Uint8Array(buffer);
+          let binary = '';
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          }
+          pendingImage = { name: file.name, mimeType: validation.mimeType, data: btoa(binary), size: file.size };
+          if (el) el.textContent = `${file.name} ready hai (${file.size} bytes). Chat box mein sawaal likhein, phir Ask dabayein — image sirf tabhi AI ko jayegi.`;
+        } catch (e) {
+          pendingImage = null;
+          if (el) el.textContent = 'Image padh nahi payi. Dobara try karein.';
+        }
+      });
+      document.getElementById('askImageBtn').addEventListener('click', async () => {
+        if (!pendingImage) {
+          showToast('Pehle image select karein.');
+          return;
+        }
+        if (!settings.apiKey) {
+          showToast('Vision ke liye Settings mein API key chahiye.');
+          return;
+        }
+        const typed = commandInput.value.trim();
+        const question = (typed || 'Is image mein kya hai? Detail mein samjhao.') + ' (User ne image attach ki hai.)';
+        commandInput.value = '';
+        switchTab('hud');
+        setOrbState('THINKING');
+        addMessage('[Image: ' + pendingImage.name + '] ' + question, true);
+        rememberChat(true, '[image: ' + pendingImage.name + '] ' + question);
+        try {
+          const raw = await callCloudAi(question, 'chat', null, pendingImage);
+          const clean = String(raw || '').replace(/\[ACTION:[^\]]+\]/gi, '').replace(/\[EMOTION:[^\]]+\]/gi, '').trim() || 'No response.';
+          addMessage(clean, false, 'Zoya Vision');
+          rememberChat(false, clean);
+          recordTaskOutcome('vision', true);
+          speakText(clean);
+        } catch (err) {
+          const detail = String(err && err.message ? err.message : 'Unknown error');
+          const reply = `Image samajhne mein dikkat aayi (${detail}). Gemini/OpenAI key aur network check karein — OpenAI ke liye gpt-4o-mini vision supported hona chahiye.`;
+          addMessage(reply, false, 'Vision Error');
+          rememberChat(false, reply);
+          recordTaskOutcome('vision', false);
+          speakText('Image samajhne mein dikkat aayi. API settings check karein.');
+        }
+        pendingImage = null;
+        const el = document.getElementById('imageResult');
+        if (el) el.textContent = 'Image bhej di gayi. Nayi image ke liye phir select karein.';
+        setOrbState('IDLE');
       });
       document.getElementById('addTaskBtn').addEventListener('click', () => {
         const field = document.getElementById('taskInput');

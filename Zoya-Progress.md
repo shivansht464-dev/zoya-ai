@@ -552,3 +552,22 @@ these updates automatically — the files in the repo are the record.
 6. Current/next: B2 vision (image pick → Gemini inline image) next.
 7. User action: Pending — device test with own Gemini/OpenAI key:
    confirm tokens appear live and full reply is spoken.
+
+### Step B2 — Vision / multimodal image understanding
+1. Task: extensible image support (Phase 11 of Advanced mission):
+   user-picked image → AI vision question answering.
+2. Changed: `index.html` (+asset): Vision picker in File card
+   (PNG/JPG/WebP/GIF, ≤1.5MB, pure `validateImageForVision` with
+   extension mime inference), chunked base64 conversion, Ask flow
+   (question from chat box or default, image sent only on Ask,
+   cleared after use); `callCloudAi(..., image)` attaches Gemini
+   `inlineData` or OpenAI `image_url` data URI. No camera/mic
+   permission added (user-picked file only; Android picker may offer
+   camera capture). Text-file binary message updated to point here.
+3. Commands: sync script, unit tests (Node validation behaviour).
+4. Results: 42/42 tests pass. Live vision answer quality (incl. OCR):
+   Pending device + valid Gemini/OpenAI key — not claimed verified.
+5. Errors/fixes: none in this step.
+6. Current/next: B3 binary parsers (ZIP/DOCX/XLSX/PDF-basic) next.
+7. User action: Pending — on phone pick an image, ask a question,
+   confirm the answer actually describes the image.

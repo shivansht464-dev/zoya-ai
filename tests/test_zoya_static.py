@@ -250,6 +250,10 @@ assert.strictEqual(parseStreamLine('data: {"choices":[{"delta":{"content":"hi"}}
 assert.strictEqual(parseStreamLine('data: [DONE]', 'openai'), '');
 assert.strictEqual(parseStreamLine('not data', 'gemini'), '');
 assert.strictEqual(parseStreamLine('data: {bad json', 'gemini'), '');
+assert.strictEqual(validateImageForVision({name: 'a.png', mimeType: 'image/png', size: 100}).ok, true);
+assert.strictEqual(validateImageForVision({name: 'a.jpg', mimeType: '', size: 100}).mimeType, 'image/jpeg');
+assert.strictEqual(validateImageForVision({name: 'a.pdf', mimeType: 'application/pdf', size: 100}).ok, false);
+assert.strictEqual(validateImageForVision({name: 'a.png', mimeType: 'image/png', size: 2000000}).reason, 'too-large');
 console.log('pure-ok');
 """
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
@@ -359,6 +363,16 @@ class TestStreamingB1(unittest.TestCase):
         self.assertIn('id="setStreamResponses"', INDEX)
         self.assertIn("streamResponses", INDEX)
         self.assertIn("readSseStream", INDEX)
+
+
+class TestVisionB2(unittest.TestCase):
+    def test_vision_wiring(self):
+        self.assertIn('id="imageInput"', INDEX)
+        self.assertIn('id="askImageBtn"', INDEX)
+        self.assertIn("function validateImageForVision", INDEX)
+        self.assertIn("inlineData", INDEX)
+        self.assertIn("image_url", INDEX)
+        self.assertIn("pendingImage", INDEX)
 
 
 class TestMemoryAndAgentInvariants(unittest.TestCase):
