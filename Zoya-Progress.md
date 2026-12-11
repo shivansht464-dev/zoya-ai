@@ -664,3 +664,12 @@ these updates automatically — the files in the repo are the record.
 7. User action: Pending — phone checklist in final report (voice,
    YouTube, WhatsApp, call, calendar, notifications, sandbox, vision,
    files, Gemini streaming with own key).
+
+### Step B6 (appended) — CI verification result
+- GitHub Actions run 48747501296 (#49) for commit 1171212 = **success**
+  (sync check, JS syntax, 45 unit tests, assembleDebug, publish).
+- APK: Zoya-AI-49.apk (1,327,114 bytes) —
+  https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-49.apk
+- This docs-only commit triggers an identical-code CI run; confirm the
+  newest run in Actions for the branch head. Device/credential-pending
+  items remain as listed in Step B6(7) and Zoya-Status.md.

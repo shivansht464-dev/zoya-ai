@@ -13,6 +13,8 @@
   Gemini/OpenAI vision; Android Calendar list/add; JS coding sandbox;
   notifications; duplicate-call guard.
 - Last verified: 45/45 unit tests pass; local assembleDebug successful;
+- APK (CI run 49): https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-49.apk
+- CI: run 48747501296 (#49) for 1171212 = success; Progress Step B6 appended has details.
   previous CI runs #47/#48 success. This commit's CI run/recorded APK
   link is appended in Zoya-Progress.md Step B6 after verification.
 - Pending (needs phone/key/info — NOT claimed working):
