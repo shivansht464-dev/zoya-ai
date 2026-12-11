@@ -311,6 +311,13 @@
           </div>
           <input id="setAutoSpeak" type="checkbox" class="w-5 h-5 accent-cyan-400 cursor-pointer" />
         </div>
+        <div class="flex items-center justify-between pt-1">
+          <div>
+            <p class="text-sm font-medium text-white">Stream AI Responses</p>
+            <p class="text-xs text-slate-400">Jawab likhte hue live dikhega (speech complete jawab ke baad)</p>
+          </div>
+          <input id="setStreamResponses" type="checkbox" class="w-5 h-5 accent-cyan-400 cursor-pointer" />
+        </div>
       </div>
 
       <button id="saveSettingsBtn" type="button" class="w-full py-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-[#00141A] font-bold text-sm transition">Save Settings</button>
@@ -438,7 +445,8 @@
         languageCode: 'hi-IN',
         voiceStyle: 'feminine',
         assistantMode: 'jarvis',
-        autoSpeak: true
+        autoSpeak: true,
+        streamResponses: true
       };
 
       const defaultRoutines = [
@@ -822,7 +830,7 @@
           speakBtn.textContent = '🔊 Suno';
           speakBtn.addEventListener('click', () => {
             unlockSpeech();
-            speakText(text, true);
+            speakText(p.textContent, true);
           });
           bubble.appendChild(speakBtn);
 
@@ -833,7 +841,7 @@
           helpfulBtn.className = 'text-[11px] text-slate-400 hover:text-emerald-300';
           helpfulBtn.textContent = '👍 Helpful';
           helpfulBtn.addEventListener('click', () => {
-            recordFeedback('helpful', text);
+            recordFeedback('helpful', p.textContent);
             helpfulBtn.disabled = true;
             notHelpfulBtn.disabled = true;
           });
@@ -842,7 +850,7 @@
           notHelpfulBtn.className = 'text-[11px] text-slate-400 hover:text-rose-300';
           notHelpfulBtn.textContent = '👎 Not helpful';
           notHelpfulBtn.addEventListener('click', () => {
-            recordFeedback('not_helpful', text);
+            recordFeedback('not_helpful', p.textContent);
             helpfulBtn.disabled = true;
             notHelpfulBtn.disabled = true;
           });
@@ -853,6 +861,7 @@
         wrapper.appendChild(bubble);
         chatFeed.appendChild(wrapper);
         chatFeed.scrollTop = chatFeed.scrollHeight;
+        return p;
       }
 
       function playTone(freq, dur) {
@@ -1412,6 +1421,24 @@
           preview: lines.slice(0, 5).join(String.fromCharCode(10)).slice(0, 500)
         };
       }
+      function parseStreamLine(line, provider) {
+        const s = String(line || '').trim();
+        if (!s.startsWith('data:')) return '';
+        const payload = s.slice(5).trim();
+        if (!payload || payload === '[DONE]') return '';
+        try {
+          const json = JSON.parse(payload);
+          if (provider === 'openai') {
+            const delta = json.choices && json.choices[0] && json.choices[0].delta;
+            return (delta && delta.content) || '';
+          }
+          const candidate = json.candidates && json.candidates[0];
+          const parts = (candidate && candidate.content && candidate.content.parts) || [];
+          return parts.map(part => part.text || '').join('');
+        } catch (e) {
+          return '';
+        }
+      }
       // ===PURE-TESTABLE-END===
 
       function analyzeUrlSafety(urlStr) {
@@ -1717,7 +1744,7 @@
         return { handled: false };
       }
 
-      async function callCloudAi(prompt, mode = 'chat') {
+      async function callCloudAi(prompt, mode = 'chat', onToken = null, image = null) {
         const chatPrompt = `You are ${settings.assistantName}, a warm, caring, emotionally intelligent personal AI friend for ${settings.userName}.
 Always reply naturally in Hinglish or Hindi (matching the user's Hinglish/Hindi style) in 2-4 warm, crisp sentences. Remember previous context.
 If the user feels sad/stressed, be extra caring and supportive.
@@ -1737,6 +1764,35 @@ Optionally append ONE tag at the end if needed:
           + (learningContext ? '\\n\\n' + learningContext : '');
 
         const recentHistory = chatHistory.slice(-8);
+
+        const readSseStream = async (res, provider) => {
+          if (!res.body || !res.body.getReader) throw new Error('Streaming response body unavailable');
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let acc = '';
+          try {
+            for (;;) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              buffer += decoder.decode(chunk.value, { stream: true });
+              const lines = buffer.split(String.fromCharCode(10));
+              buffer = lines.pop() || '';
+              for (const line of lines) {
+                const delta = parseStreamLine(line, provider);
+                if (delta) { acc += delta; if (onToken) onToken(delta, acc); }
+              }
+            }
+            if (buffer.trim()) {
+              const delta = parseStreamLine(buffer, provider);
+              if (delta) { acc += delta; if (onToken) onToken(delta, acc); }
+            }
+          } catch (e) {
+            if (acc.trim()) return acc;
+            throw e;
+          }
+          return acc;
+        };
 
         if (settings.provider === 'GEMINI') {
           const contents = recentHistory.map(m => ({
@@ -1759,6 +1815,35 @@ Optionally append ONE tag at the end if needed:
             // is unavailable for this key/tier, retry the same model without
             // tools so planning still works. Raw REST for Gemini 3.x uses
             // `google_search` (the JS SDK spelling `googleSearch` is not REST).
+            if (onToken && mode !== 'agent') {
+              try {
+                const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+                const sres = await fetch(streamUrl, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'x-goog-api-key': settings.apiKey
+                  },
+                  body: JSON.stringify({
+                    systemInstruction: { parts: [{ text: sysPrompt }] },
+                    contents
+                  })
+                });
+                if (!sres.ok) {
+                  let detail = '';
+                  try { const errorData = await sres.json(); detail = errorData.error?.message || ''; } catch (e) {}
+                  lastError = new Error(`Gemini API ${sres.status} (${model})${detail ? ': ' + detail : ''}`);
+                  if (sres.status === 404 || sres.status === 403) continue;
+                  throw lastError;
+                }
+                const streamed = await readSseStream(sres, 'gemini');
+                if (streamed.trim()) return streamed;
+              } catch (streamErr) {
+                if (streamErr === lastError) throw streamErr;
+                // Reader/network streaming failure: fall through to the
+                // regular non-stream attempt for this model.
+              }
+            }
             const groundingAttempts = mode === 'agent' ? [true, false] : [false];
             for (const useGrounding of groundingAttempts) {
               const requestBody = {
@@ -1803,6 +1888,29 @@ Optionally append ONE tag at the end if needed:
           const messages = [{ role: 'system', content: sysPrompt }].concat(
             recentHistory.map(m => ({ role: m.isUser ? 'user' : 'assistant', content: m.text }))
           );
+          if (onToken && mode !== 'agent') {
+            try {
+              const sres = await fetch('https://api.openai.com/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${settings.apiKey}`
+                },
+                body: JSON.stringify({
+                  model: 'gpt-4o-mini',
+                  messages,
+                  temperature: 0.7,
+                  stream: true
+                })
+              });
+              if (!sres.ok) throw new Error(`OpenAI API ${sres.status} (stream)`);
+              const streamed = await readSseStream(sres, 'openai');
+              if (streamed.trim()) return streamed;
+            } catch (streamErr) {
+              if (streamErr && String(streamErr.message || '').startsWith('OpenAI API')) throw streamErr;
+              // Fall through to the regular non-stream request below.
+            }
+          }
           const res = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: {
@@ -2014,7 +2122,23 @@ Optionally append ONE tag at the end if needed:
         }
 
         try {
-          const aiRaw = await callCloudAi(text);
+          let streamedText = '';
+          let streamEl = null;
+          const streamBadge = settings.provider === 'GEMINI' ? 'Zoya Brain (Gemini)' : 'Zoya Brain (OpenAI)';
+          const onToken = settings.streamResponses === false ? null : (delta, acc) => {
+            streamedText = acc;
+            if (!streamEl) streamEl = addMessage('', false, streamBadge);
+            if (streamEl) {
+              streamEl.textContent = acc;
+              chatFeed.scrollTop = chatFeed.scrollHeight;
+            }
+          };
+          let aiRaw;
+          try {
+            aiRaw = await callCloudAi(text, 'chat', onToken);
+          } catch (streamErr) {
+            aiRaw = streamedText || await callCloudAi(text);
+          }
           const emoMatch = aiRaw.match(/\[EMOTION:([^\]]+)\]/i);
           if (emoMatch) setMood(emoMatch[1].trim());
 
@@ -2043,7 +2167,11 @@ Optionally append ONE tag at the end if needed:
           }
 
           const cleanReply = aiRaw.replace(/\[ACTION:[^\]]+\]/gi, '').replace(/\[EMOTION:[^\]]+\]/gi, '').trim();
-          addMessage(cleanReply, false, settings.provider === 'GEMINI' ? 'Zoya Brain (Gemini)' : 'Zoya Brain (OpenAI)', linkUrl, linkLabel);
+          if (streamEl) {
+            streamEl.textContent = cleanReply;
+          } else {
+            addMessage(cleanReply, false, settings.provider === 'GEMINI' ? 'Zoya Brain (Gemini)' : 'Zoya Brain (OpenAI)', linkUrl, linkLabel);
+          }
           rememberChat(false, cleanReply);
           recordTaskOutcome('chat', true);
           speakText(cleanReply);
@@ -2309,6 +2437,7 @@ Optionally append ONE tag at the end if needed:
         document.getElementById('setVoiceStyle').value = settings.voiceStyle || 'feminine';
         document.getElementById('setAssistantMode').value = settings.assistantMode || 'jarvis';
         document.getElementById('setAutoSpeak').checked = settings.autoSpeak;
+        document.getElementById('setStreamResponses').checked = settings.streamResponses !== false;
         document.getElementById('setPinInput').value = savedPin || '';
         headerTitle.textContent = `${settings.assistantName.toUpperCase()} AI`;
         modeBadge.textContent = settings.apiKey ? (settings.provider === 'GEMINI' ? 'Gemini AI' : 'OpenAI') : 'Offline';
@@ -2423,7 +2552,8 @@ Optionally append ONE tag at the end if needed:
           languageCode: document.getElementById('setLang').value,
           voiceStyle: document.getElementById('setVoiceStyle').value,
           assistantMode: document.getElementById('setAssistantMode').value || 'jarvis',
-          autoSpeak: document.getElementById('setAutoSpeak').checked
+          autoSpeak: document.getElementById('setAutoSpeak').checked,
+          streamResponses: document.getElementById('setStreamResponses').checked
         };
         safeWrite(STORAGE_SETTINGS, settings);
         syncSettingsUI();

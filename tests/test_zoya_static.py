@@ -133,7 +133,7 @@ class TestAgentMemoryFeedbackStage4(unittest.TestCase):
     def test_feedback_with_secret_filtered_context(self):
         self.assertIn("function recordFeedback(rating, contextText)", INDEX)
         self.assertIn("entry.context = cleanContext", INDEX)
-        self.assertIn("recordFeedback('helpful', text)", INDEX)
+        self.assertIn("recordFeedback('helpful', p.textContent)", INDEX)
 
 
 class TestVoiceStage5(unittest.TestCase):
@@ -245,6 +245,11 @@ const fb = analyzeTextFile('t.csv', 'a,b,c' + String.fromCharCode(10) + '1,2,3' 
 assert.strictEqual(fb.csvRows, 3);
 assert.strictEqual(fb.csvCols, 3);
 assert.strictEqual(analyzeTextFile('ok.json', '{"a":1}').jsonValid, true);
+assert.strictEqual(parseStreamLine('data: {"candidates":[{"content":{"parts":[{"text":"Hello "}]}}]}', 'gemini'), 'Hello ');
+assert.strictEqual(parseStreamLine('data: {"choices":[{"delta":{"content":"hi"}}]}', 'openai'), 'hi');
+assert.strictEqual(parseStreamLine('data: [DONE]', 'openai'), '');
+assert.strictEqual(parseStreamLine('not data', 'gemini'), '');
+assert.strictEqual(parseStreamLine('data: {bad json', 'gemini'), '');
 console.log('pure-ok');
 """
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
@@ -344,6 +349,16 @@ class TestAdvancedResearchAndFiles(unittest.TestCase):
         self.assertIn("function analyzeTextFile", INDEX)
         self.assertIn("binary format abhi supported nahi", INDEX)
         self.assertIn("200 * 1024", INDEX)
+
+
+class TestStreamingB1(unittest.TestCase):
+    def test_streaming_wiring(self):
+        self.assertIn("function parseStreamLine", INDEX)
+        self.assertIn(":streamGenerateContent?alt=sse", INDEX)
+        self.assertIn("stream: true", INDEX)
+        self.assertIn('id="setStreamResponses"', INDEX)
+        self.assertIn("streamResponses", INDEX)
+        self.assertIn("readSseStream", INDEX)
 
 
 class TestMemoryAndAgentInvariants(unittest.TestCase):

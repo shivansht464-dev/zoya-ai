@@ -529,3 +529,26 @@ these updates automatically — the files in the repo are the record.
 7. User action: Pending — install APK on real phone and run device
    checklist in final report (voice, YouTube playback, WhatsApp send,
    direct call, Gemini with own key, file picker). Keys never shared.
+
+### Step B0/B1 — Continuation baseline + streaming responses
+1. Task: continue from exact HEAD (f1c2912); completed JARVIS J0-J4 +
+   Advanced A1-A4; partial: research/file/voice (device pending);
+   remaining feasible: streaming, vision, binary parsers, calendar,
+   coding sandbox, notifications. Baseline verified before changes:
+   clean tree, 40/40 tests pass.
+2. Changed (B1 streaming): pure `parseStreamLine()` (Gemini + OpenAI
+   SSE); `callCloudAi(prompt, mode, onToken, image)` with Gemini
+   `streamGenerateContent?alt=sse` (404/403 model fallback preserved)
+   and OpenAI `stream:true`, falling back to non-stream on failure;
+   `addMessage` returns its text element and Speak/Feedback buttons now
+   read live text; chat cloud path shows tokens live in one bubble
+   (speech still speaks the complete reply); Settings toggle
+   "Stream AI Responses" (default on, persisted).
+3. Commands: sync script, unit tests (Node SSE parser behaviour).
+4. Results: 41/41 tests pass after updating one stale assertion
+   (feedback now records live bubble text for streamed replies).
+5. Errors/fixes: stale test expectation fixed (see above); no app bug.
+   Live streaming behaviour: Pending device + valid-key verification.
+6. Current/next: B2 vision (image pick → Gemini inline image) next.
+7. User action: Pending — device test with own Gemini/OpenAI key:
+   confirm tokens appear live and full reply is spoken.
