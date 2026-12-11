@@ -288,6 +288,15 @@ async function runBinaryTests() {
   const pdfComp = Buffer.concat([Buffer.from('%PDF-1.4' + NL + 'stream' + NL), comp, Buffer.from(NL + 'endstream')]);
   assert.strictEqual(await extractPdfText(toBuf(pdfComp)), 'Compressed PDF');
 }
+assert.strictEqual(parseCallCommand('Mummy ko call karo'), 'Mummy');
+assert.strictEqual(parseCallCommand('Mom ko call karo'), 'Mom');
+assert.strictEqual(parseCallCommand(normalizeVoiceCommand('मम्मी को कॉल करो')), 'mummy');
+assert.strictEqual(parseYoutubeCommand('YouTube kholo'), null);
+assert.strictEqual(parseYoutubeCommand(normalizeVoiceCommand('यूट्यूब खोलो')), null);
+assert.strictEqual(parseYoutubeCommand('Open YouTube'), null);
+assert.deepStrictEqual(parseSmsCommand('sms Rahul: hello dost'), {target: 'Rahul', message: 'hello dost'});
+assert.deepStrictEqual(parseSmsCommand('Rahul ko sms bhejo: meeting kal hai'), {target: 'Rahul', message: 'meeting kal hai'});
+assert.strictEqual(parseSmsCommand('hello'), null);
 runBinaryTests().then(() => console.log('pure-ok')).catch(e => { console.error(e); process.exit(1); });
 const nowFixed = new Date(2026, 11, 11, 9, 0, 0).getTime();
 const r1 = resolveCalendarDateTime('kal 10 baje report meeting', nowFixed);
@@ -327,13 +336,48 @@ class TestJarvisWhatsAppAndCalls(unittest.TestCase):
         self.assertIn("normalizePhoneDigits(rawPhone)", INDEX)
         self.assertIn("confirm karke Send dabayein", INDEX)
 
-    def test_direct_call_bridge_and_permission(self):
+    def test_call_requires_explicit_confirmation(self):
         self.assertIn("fun callPhone(", KOTLIN)
         self.assertIn("Intent.ACTION_CALL", KOTLIN)
         self.assertIn("callPermissionRequest", KOTLIN)
         self.assertIn("android.permission.CALL_PHONE", MANIFEST)
         self.assertIn("onZoyaCallResult", INDEX)
-        self.assertIn("window.ZoyaNativeVoice.callPhone(dialNumber)", INDEX)
+        self.assertIn("confirmCall", INDEX)
+        self.assertIn("Confirm karke call karein", INDEX)
+        self.assertIn("window.ZoyaNativeVoice.callPhone(local.confirmCall.number)", INDEX)
+        self.assertNotIn("window.ZoyaNativeVoice.callPhone(dialNumber)", INDEX)
+
+    def test_sms_prepare_review_send(self):
+        self.assertIn("function parseSmsCommand", INDEX)
+        self.assertIn("sms.prepare", INDEX)
+        self.assertIn("Review SMS in Messaging app", INDEX)
+        self.assertIn("?body=${encodeURIComponent(smsParsed.message)}", INDEX)
+
+    def test_youtube_open_only_and_central_normalization(self):
+        self.assertIn("const text = normalizeVoiceCommand(String(rawText", INDEX)
+        self.assertIn("openApp('youtube')", INDEX)
+        self.assertNotIn("Neelima-style", INDEX)
+
+
+    def test_find_contact_mummy_alias_executed(self):
+        start = INDEX.index("      function findContact(query) {")
+        end = INDEX.index("      // ===PURE-TESTABLE-START===")
+        code = INDEX[start:end]
+        script = "let contacts = [{name: 'Mom', phone: '111'}, {name: 'Rahul', phone: '222'}];\n" + code + """
+const assert = require('assert');
+assert.strictEqual(findContact('Mummy').name, 'Mom');
+assert.strictEqual(findContact('Mom').name, 'Mom');
+assert.strictEqual(findContact('mom').name, 'Mom');
+assert.strictEqual(findContact('Rahul').name, 'Rahul');
+assert.strictEqual(findContact('Unknown'), undefined);
+console.log('find-ok');
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+            f.write(script)
+            path = f.name
+        result = subprocess.run(["node", path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("find-ok", result.stdout)
 
 
 class TestSingleZoyaIdentity(unittest.TestCase):
@@ -457,7 +501,7 @@ class TestReleaseSigning(unittest.TestCase):
         self.assertIn("RELEASE_KEYSTORE_PATH", gradle)
         self.assertIn("RELEASE_STORE_PASSWORD", gradle)
         self.assertIn("signingConfig signingConfigs.release", gradle)
-        self.assertIn("versionCode 4", gradle)
+        self.assertIn("versionCode 5", gradle)
         self.assertIn("versionName '1.3'", gradle)
         # No keystore/password material may ever be committed:
         self.assertNotIn("storePassword '", gradle)

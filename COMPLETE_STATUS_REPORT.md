@@ -282,3 +282,50 @@ this report; the only new file is this report itself.
   developer** — user must uninstall any older debug-signed Zoya once
   (different signer), then install this vc4 signed release; future
   releases update in place with the same fingerprint.
+
+## Final Voice Fix (post-audit addendum — supersedes mode/call items above)
+
+Rules applied: single assistant named Zoya (legacy mode selector was
+already removed by commits 6ae59df..f6df4ca; verified in current code:
+no `assistantMode` setting, voice-style label de-branded), Smart Home
+untouched, backups taken outside repo before edits (`zoya-backup-finalvoice`),
+fast-forward over 14 intervening commits preserved.
+
+1. Failing-test root cause/history: intermediate CI runs failed with
+   `normalizeVoiceCommand is not defined` (tests added in b66bfda before
+   the function/pure-section inclusion). In current HEAD the function
+   exists in the pure-testable section of BOTH index copies and the
+   latest pre-fix CI run was success; local suite reproduced green.
+   Remaining real gaps fixed in this change:
+   - Normalization was applied only in the native speech callback.
+     Now `handleCommand` normalizes once for typed text + native +
+     Web SpeechRecognition transcripts (`normalizeVoiceCommand` is
+     idempotent for Roman text).
+   - `parseYoutubeCommand("YouTube kholo" / "यूट्यूब खोलो")` returned
+     query `kholo` (searched the word itself) — sole-verb queries now
+     return null and an explicit open-only path launches YouTube via
+     the installed-app bridge (web google/home link fallback).
+   - Contact alias `Mummy` → `Mom` already existed in `findContact`;
+     now executed in tests (Node with stub contacts: Mummy/Mom/mom/Rahul
+     resolve, unknown undefined).
+2. Calls now require explicit confirmation: the command resolves the
+   contact/number and posts a "Confirm karke call karein" button;
+   `ACTION_CALL` bridge runs only after that tap (+ CALL_PHONE
+   permission prompt then). No tap = no call. Duplicate-call guard
+   retained on the confirm handler.
+3. SMS added next to WhatsApp: `sms:<intl>?body=<msg>` prepares the
+   Messaging app compose screen for review + user Send tap. WhatsApp
+   unchanged (wa.me prefill + Send tap). Nothing is sent silently.
+4. YouTube: native bridge opens YouTube search results in the app
+   (package intent, browser fallback) or specific playback is NOT
+   claimed — auto-play start remains device-unverified.
+5. Tests: 49/49 pass (Node: normalize Devanagari/open/Mummy, parser
+   cases incl. YouTube-kholo=null, SMS parse, findContact aliases;
+   JS syntax; sync; signing config vc5). Local builds:
+   assembleRelease + assembleDebug BUILD SUCCESSFUL; release signer
+   SHA-256 4aa44847...65c2 (unchanged permanent key), vc5/vn1.3;
+   debug cert unchanged (preserved).
+6. CI/asset: appended after push verification below (run, fingerprint
+   from CI log, downloaded asset digest). Device behaviours (speech
+   recognition quality, live transcript, call connect, YouTube
+   playback start, WhatsApp/SMS send taps) remain user phone tests.

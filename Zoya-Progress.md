@@ -746,3 +746,27 @@ these updates automatically — the files in the repo are the record.
   4b61a2c5...9983, ZIP OK, v2 signature valid, same signer, vc4/vn1.3.
 - Direct URL: https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-4-run53.apk
 - Device install/playback remains user-test Pending (untested label).
+
+### Step B8 — Final voice fix: central normalization, call confirmation, SMS
+1. Task: fix normalizeVoiceCommand test failure path + Hindi/Hinglish/
+   English voice commands (YouTube kholo / Open YouTube / Devanagari),
+   Mummy/Mom call resolution, confirmation-before-call, WhatsApp/SMS
+   review-and-send. Single-Zoya rule (modes already removed upstream).
+2. Changed: ff over 14 commits (6d3a1c8..f6df4ca) preserved; backup in
+   zoya-backup-finalvoice. index.html (+sync): handleCommand central
+   normalizeVoiceCommand (typed+native+web), sole-verb YouTube query
+   guard + open-only bridge path, call confirmCall button flow
+   (bridge only on tap), parseSmsCommand + SMS prepare handler,
+   classify/registry entries, voice label de-branded. versionCode 5.
+3. Commands: sync --check, unittest (49), gradle assembleRelease+Debug
+   with ~/zoya-signing env, apksigner verify (release+debug).
+4. Results: 49/49 tests pass; both builds SUCCESSFUL; release signer
+   4aa44847...65c2 stable, vc5/vn1.3; debug cert unchanged.
+   CI re-verification appended after push.
+5. Errors/fixes: YouTube "kholo"-as-query bug; web-speech callback
+   missed normalization; immediate-call flow replaced by confirmation.
+6. Current/next: push, watch CI, download+verify published asset,
+   final docs commit, report with direct URL (device-untested label).
+7. User action: Pending phone tests — voice commands incl. Devanagari,
+   Mummy/Mom call (confirm tap + permission), WhatsApp/SMS send taps,
+   YouTube open/search + whether playback starts.

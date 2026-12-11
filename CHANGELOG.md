@@ -7,6 +7,19 @@ pushed, built, and its tested APK uploaded to GitHub Releases
 download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
+## Voice fix milestone — central normalization, call confirmation, SMS (CI verification appended in COMPLETE_STATUS_REPORT.md)
+
+Completed:
+- normalizeVoiceCommand applied once in handleCommand (typed + native
+  + Web SpeechRecognition); "YouTube kholo"/"Open YouTube"/Devanagari
+  open-only routing; sole-verb YouTube queries fixed.
+- Calls require an explicit in-chat Call-button confirmation tap
+  before ACTION_CALL; WhatsApp/SMS prepare messages for review +
+  user Send tap (never silent).
+- versionCode 5 (versionName 1.3), same permanent release signer.
+Pending: CI run verification + on-phone tests listed in
+COMPLETE_STATUS_REPORT.md (Final Voice Fix section).
+
 ## Unreleased — Permanent release signing (CI verification pending at commit time)
 
 Completed:

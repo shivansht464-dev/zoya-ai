@@ -289,7 +289,7 @@
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1" for="setVoiceStyle">Voice Style</label>
           <select id="setVoiceStyle" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none">
-            <option value="feminine">Feminine / Neelima-style (if device voice is available)</option>
+            <option value="feminine">Feminine-style (if device voice is available)</option>
             <option value="natural">Natural / default device voice</option>
           </select>
           <p class="text-[11px] text-slate-400 mt-1">Actual voice options depend on Android Text-to-Speech and installed Hindi voice data.</p>
@@ -1314,7 +1314,23 @@
           .trim()
           .replace(/^(par|pe)\s+/i, '')
           .replace(/\s+(chalao|play karo|bajao|sunao|kholo|sunna hai|play)$/i, '')
+          .replace(/^(chalao|play karo|bajao|sunao|kholo|sunna hai|play|search|open)$/i, '')
           .trim();
+      }
+
+      function parseSmsCommand(rawText) {
+        const s = String(rawText || '').trim();
+        let m;
+        if ((m = s.match(/^sms\s+(.+?)\s*[:\-]\s*(.+)$/i))) {
+          return { target: m[1].trim(), message: cleanParsedMessage(m[2]) };
+        }
+        if ((m = s.match(/^(.+?)\s+ko\s+sms(?:\s+par)?(?:\s+message)?(?:\s+(?:karo|bhejo|bhejna))?\s*[:\-]?\s*(.*)$/i))) {
+          return { target: m[1].trim(), message: cleanParsedMessage(m[2]) };
+        }
+        if ((m = s.match(/^sms\s+(.+)$/i))) {
+          return { target: m[1].trim(), message: '' };
+        }
+        return null;
       }
 
       function parseYoutubeCommand(rawText) {
@@ -1355,7 +1371,8 @@
       const TOOL_REGISTRY = [
         { name: 'youtube.play', permission: 'external-app intent', confirmation: 'launch result reported; playback on device' },
         { name: 'whatsapp.send', permission: 'external-app intent', confirmation: 'user taps Send inside WhatsApp' },
-        { name: 'phone.call', permission: 'CALL_PHONE (runtime)', confirmation: 'Android permission prompt' },
+        { name: 'sms.prepare', permission: 'external-app intent', confirmation: 'user reviews and taps Send in Messaging app' },
+        { name: 'phone.call', permission: 'CALL_PHONE (runtime)', confirmation: 'explicit Call-button tap in chat first, then permission prompt' },
         { name: 'device.local', permission: 'none', confirmation: 'none (timer/time/battery/vibrate)' },
         { name: 'web.search', permission: 'network', confirmation: 'none' },
         { name: 'memory.manage', permission: 'local storage only', confirmation: 'explicit save/delete commands' },
@@ -1371,6 +1388,7 @@
         const s = String(rawText || '');
         const done = (intent, agents, tools) => ({ intent, agents, tools });
         if (parseYoutubeCommand(s) !== null) return done('youtube', ['orchestrator', 'automation'], ['youtube.play']);
+        if (parseSmsCommand(s) !== null) return done('sms', ['orchestrator', 'automation'], ['sms.prepare']);
         if (parseWhatsAppCommand(s) !== null) return done('whatsapp', ['orchestrator', 'automation'], ['whatsapp.send']);
         if (parseCallCommand(s) !== null) return done('call', ['orchestrator', 'automation'], ['phone.call']);
         if (/^(?:remember|yaad|forget|bhool|memory|show.*memory|meri.*(?:memory|yaad))/i.test(s)) {
@@ -1943,6 +1961,30 @@
           return { handled: true, reply: msg, badge: 'Security Scan' };
         }
 
+        // YouTube open-only ("YouTube kholo" / "Open YouTube"): no query,
+        // so launch the app/home instead of searching for the word kholo.
+        if (/^(open\s+)?youtube(\s+(kholo|open))?$/.test(lower)) {
+          if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.openApp === 'function') {
+            window.onZoyaOpenAppResult = (ok, message) => showToast(message || (ok ? 'YouTube open ho gaya' : 'YouTube nahi khul paya'));
+            try { window.ZoyaNativeVoice.openApp('youtube'); }
+            catch (e) { showToast('YouTube launch service error'); }
+            return {
+              handled: true,
+              reply: 'YouTube khol rahi hoon…',
+              badge: 'YouTube',
+              linkUrl: 'https://www.youtube.com/',
+              linkLabel: 'Open YouTube'
+            };
+          }
+          return {
+            handled: true,
+            reply: 'YouTube khul raha hai — neeche tap karein.',
+            badge: 'YouTube',
+            linkUrl: 'https://www.youtube.com/',
+            linkLabel: 'Open YouTube'
+          };
+        }
+
         // YouTube playback (Hindi/Hinglish). In the APK the native bridge
         // resolves the first matching video and opens it in the YouTube app
         // (browser fallback); intent-launch success is reported back, while
@@ -1973,9 +2015,10 @@
           };
         }
 
-        // Smart Calling (Contacts + Direct Number). In the APK this uses
-        // the native ACTION_CALL bridge (CALL_PHONE permission requested at
-        // runtime); dialer tel: links remain as the web fallback.
+        // Smart Calling (Contacts + Direct Number). Confirmation first:
+        // the command only prepares a Call confirmation button; the
+        // native ACTION_CALL bridge runs only after the user taps it
+        // (CALL_PHONE permission prompted at that point). Web: tel: link.
         const callTarget = parseCallCommand(raw);
         if (callTarget !== null) {
           const matched = findContact(callTarget);
@@ -1985,32 +2028,21 @@
           if (dialNumber && dialNumber.replace(/\D/g, '').length >= 3) {
             const displayName = matched ? matched.name : callTarget;
             if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.callPhone === 'function') {
-              if (callInProgress) {
-                return { handled: true, reply: 'Ek call pehle se lag rahi hai — permission/calling complete hone ka wait karein.', badge: 'Smart Calling' };
-              }
-              callInProgress = true;
-              setTimeout(() => { callInProgress = false; }, 15000);
-              window.onZoyaCallResult = (ok, message) => {
-                callInProgress = false;
-                showToast(message || (ok ? `Calling ${displayName}…` : 'Call nahi ho paya.'));
-                if (!ok) {
-                  addMessage(`Call nahi ho paya. Neeche button se dialer khulega.`, false, 'Smart Calling', `tel:${dialNumber}`, `Call ${displayName}`);
-                }
-              };
-              try { window.ZoyaNativeVoice.callPhone(dialNumber); }
-              catch (e) { window.onZoyaCallResult(false, 'Call service start nahi ho payi.'); }
+              // Confirmation first: no call is placed until the user taps
+              // the Call button added to this reply bubble (handleCommand).
               return {
                 handled: true,
-                reply: `${displayName} ko call laga rahi hoon… Permission maange to Allow karein.`,
-                badge: 'Smart Calling'
+                reply: `${displayName} (${dialNumber}) ko call karein? Neeche Call button dabayein — bina tap kiye call nahi lagegi. Permission maange to Allow karein.`,
+                badge: 'Smart Calling',
+                confirmCall: { number: dialNumber, name: displayName }
               };
             }
             return {
               handled: true,
-              reply: `${displayName} ko call karne ke liye neeche button dabayein. (Web mein direct call possible nahi hai.)`,
+              reply: `${displayName} ko call karein? Neeche button dabayein — bina tap kiye call nahi lagegi. (Web mein dialer khulega.)`,
               badge: 'Smart Calling',
               linkUrl: `tel:${dialNumber}`,
-              linkLabel: `Call ${displayName}`
+              linkLabel: `Confirm karke call karein: ${displayName}`
             };
           }
           return { handled: true, reply: `'${callTarget}' Contacts mein nahi mila. Contacts tab mein number save karein ya seedha number bolein.`, badge: 'Smart Calling' };
@@ -2039,6 +2071,29 @@
             };
           }
           return { handled: true, reply: `'${waParsed.target}' ke liye sahi phone number nahi mila. Contacts mein pura number (+91...) save karein.`, badge: 'WhatsApp' };
+        }
+
+        // SMS: prepare the message in the Messaging app; the user reviews
+        // it and taps Send there. Nothing is sent silently from Zoya.
+        const smsParsed = parseSmsCommand(raw);
+        if (smsParsed) {
+          const matched = findContact(smsParsed.target);
+          const rawPhone = matched ? matched.phone : (extractPhoneNumber(smsParsed.target) || smsParsed.target);
+          const phone = normalizePhoneDigits(rawPhone);
+          const displayName = matched ? matched.name : smsParsed.target;
+          if (phone.length >= 8) {
+            const smsUrl = `sms:${phone.length >= 10 ? '+' + phone : phone}` + (smsParsed.message ? `?body=${encodeURIComponent(smsParsed.message)}` : '');
+            return {
+              handled: true,
+              reply: smsParsed.message
+                ? `${displayName} ke liye SMS taiyaar hai: "${smsParsed.message}" — Messaging app mein review karke Send dabayein.`
+                : `${displayName} ke liye SMS compose khul raha hai.`,
+              badge: 'SMS',
+              linkUrl: smsUrl,
+              linkLabel: 'Review SMS in Messaging app'
+            };
+          }
+          return { handled: true, reply: `'${smsParsed.target}' ke liye sahi phone number nahi mila. Contacts mein pura number (+91...) save karein.`, badge: 'SMS' };
         }
 
         // Calendar (Android bridge; list/add with runtime permissions)
@@ -2345,7 +2400,10 @@ Optionally append ONE tag at the end if needed:
       }
 
       async function handleCommand(rawText) {
-        const text = rawText.trim();
+        // Single normalization point for typed text AND both speech
+        // pipelines (native + Web SpeechRecognition): Devanagari/Hindi
+        // voice transcripts become Hinglish commands before routing.
+        const text = normalizeVoiceCommand(String(rawText || '').trim());
         if (!text) return;
         addMessage(text, true);
         rememberChat(true, text);
@@ -2520,7 +2578,31 @@ Optionally append ONE tag at the end if needed:
         if (local.handled) {
           recordTaskOutcome(classifyTask(text).intent, true);
           if (!local.skipAdd) {
-            addMessage(local.reply, false, local.badge, local.linkUrl, local.linkLabel);
+            const replyEl = addMessage(local.reply, false, local.badge, local.linkUrl, local.linkLabel);
+            if (local.confirmCall && replyEl && replyEl.parentElement) {
+              const confirmBtn = document.createElement('button');
+              confirmBtn.type = 'button';
+              confirmBtn.className = 'mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/25 border border-emerald-400/40 text-xs font-semibold text-emerald-200';
+              confirmBtn.textContent = '📞 Confirm karke call karein: ' + local.confirmCall.name;
+              confirmBtn.addEventListener('click', () => {
+                if (callInProgress) {
+                  showToast('Ek call pehle se lag rahi hai — wait karein.');
+                  return;
+                }
+                callInProgress = true;
+                setTimeout(() => { callInProgress = false; }, 15000);
+                window.onZoyaCallResult = (ok, message) => {
+                  callInProgress = false;
+                  showToast(message || (ok ? 'Calling…' : 'Call nahi ho paya.'));
+                  if (!ok) {
+                    addMessage('Call nahi ho paya. Neeche button se dialer khulega.', false, 'Smart Calling', 'tel:' + local.confirmCall.number, 'Call ' + local.confirmCall.name);
+                  }
+                };
+                try { window.ZoyaNativeVoice.callPhone(local.confirmCall.number); }
+                catch (e) { window.onZoyaCallResult(false, 'Call service start nahi ho payi.'); }
+              });
+              replyEl.parentElement.appendChild(confirmBtn);
+            }
             rememberChat(false, local.reply);
             speakText(local.reply);
           }
