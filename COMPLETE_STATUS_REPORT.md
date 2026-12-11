@@ -390,3 +390,27 @@ assembleRelease BUILD SUCCESSFUL, release signer `4aa44847…65c2`
 CI evidence appended after push below. Still requires a physical
 phone: recognizer accuracy, YouTube app actually playing the video,
 call connecting after tap+permission, WhatsApp/SMS send taps.
+
+### Critical Action Execution Fix — CI verification (appended)
+
+- Push commit `7115103` → GitHub Actions **run 71 (48768275724) =
+  SUCCESS** (sync, JS syntax, python tests, Android unit tests,
+  decode keystore, debug preserved, signed release, apksigner
+  verify, publish).
+  https://github.com/shivansht464-dev/zoya-ai/actions/runs/48768275724
+- CI Verify-step signer fingerprint:
+  `4aa4484771ec35d618f9dda2a0504ac8066e36f647e7de863a94a7620ab965c2`
+  — identical to local release build and permanent keystore.
+- Published asset downloaded and re-verified independently:
+  `Zoya-AI-1.3-5-run71.apk` (1,033,087 bytes, SHA-256
+  `fc540fb68ad741258923fef043250dfc39cbea86c4d514d3c22c6d1694aa9a65`
+  == release digest; ZIP OK; v2 signature valid, same signer;
+  packaged asset contains verifyAction/ZoyaAction code).
+  Direct URL:
+  https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-5-run71.apk
+- DEVICE STATUS: actual YouTube playback start, call connection and
+  WhatsApp/SMS sends still require a physical-phone test by the user;
+  errors will now surface via Logcat tag `ZoyaAction`, the in-app
+  callback toast/message, and the outcomes log (intent+success only).
+  This docs commit triggers an identical-code CI run (newest run
+  number asset) — confirm in Actions list.

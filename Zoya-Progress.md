@@ -802,3 +802,11 @@ these updates automatically — the files in the repo are the record.
 6. Current/next: push, watch CI, download+verify asset, docs commit.
 7. User action: Pending phone tests — voice commands, actual YouTube
    playback start, call after confirm tap, WhatsApp/SMS send taps.
+
+### Step C1 (appended) — CI run 71 success + asset verified
+- Run 71 (48768275724, 7115103) SUCCESS incl. testDebugUnitTest;
+  CI fingerprint 4aa44847...65c2 == local permanent key.
+- Downloaded Zoya-AI-1.3-5-run71.apk: digest fc540fb6...9a65 matches
+  release, ZIP OK, v2 valid same signer, packaged code present.
+- URL: https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-5-run71.apk
+- Phone verification (playback/call/sends) still Pending user test.
