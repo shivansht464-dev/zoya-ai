@@ -297,6 +297,10 @@ assert.strictEqual(parseYoutubeCommand('Open YouTube'), null);
 assert.deepStrictEqual(parseSmsCommand('sms Rahul: hello dost'), {target: 'Rahul', message: 'hello dost'});
 assert.deepStrictEqual(parseSmsCommand('Rahul ko sms bhejo: meeting kal hai'), {target: 'Rahul', message: 'meeting kal hai'});
 assert.strictEqual(parseSmsCommand('hello'), null);
+assert.strictEqual(normalizeVoiceCommand('यूट्यूब पर केसरिया चलाओ'), 'youtube par केसरिया chalao');
+assert.strictEqual(parseYoutubeCommand(normalizeVoiceCommand('यूट्यूब पर केसरिया चलाओ')), 'केसरिया');
+assert.strictEqual(parseYoutubeCommand('play Kesariya on YouTube'), 'Kesariya');
+assert.strictEqual(parseYoutubeCommand('Kesariya youtube par chalao'), 'Kesariya');
 runBinaryTests().then(() => console.log('pure-ok')).catch(e => { console.error(e); process.exit(1); });
 const nowFixed = new Date(2026, 11, 11, 9, 0, 0).getTime();
 const r1 = resolveCalendarDateTime('kal 10 baje report meeting', nowFixed);
@@ -512,6 +516,26 @@ class TestReleaseSigning(unittest.TestCase):
         self.assertIn("RELEASE_KEYSTORE_BASE64", WORKFLOW)
         self.assertIn("apksigner", WORKFLOW)
         self.assertIn("ZOYA_APK_NAME", WORKFLOW)
+
+
+class TestActionExecutionFix(unittest.TestCase):
+    def test_youtube_watch_execution_and_error_logging(self):
+        self.assertIn("YoutubeResolver", KOTLIN)
+        self.assertIn("ZoyaAction", KOTLIN)
+        self.assertIn("watchUrl", KOTLIN)
+        resolver = ROOT / "app/src/main/java/com/zoya/ai/YoutubeResolver.kt"
+        self.assertTrue(resolver.exists())
+        self.assertIn("firstVideoId", resolver.read_text(encoding="utf-8"))
+        unit_test = ROOT / "app/src/test/java/com/zoya/ai/YoutubeResolverTest.kt"
+        self.assertTrue(unit_test.exists())
+        self.assertIn("testDebugUnitTest", WORKFLOW)
+
+    def test_verified_outcome_recording(self):
+        self.assertIn("verifyAction: 'youtube'", INDEX)
+        self.assertIn("if (!local.verifyAction && !local.confirmCall)", INDEX)
+        self.assertIn("recordTaskOutcome('youtube', Boolean(ok))", INDEX)
+        self.assertIn("recordTaskOutcome('call', Boolean(ok))", INDEX)
+        self.assertIn("[ZoyaAction] YouTube execution failed:", INDEX)
 
 
 class TestMemoryAndAgentInvariants(unittest.TestCase):

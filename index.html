@@ -1239,7 +1239,11 @@
           [/खोलो/gu, 'kholo'], [/खोल/gu, 'kholo'], [/मम्मी/gu, 'mummy'],
           [/माँ/gu, 'maa'], [/मां/gu, 'maa'], [/मदर/gu, 'mother'],
           [/को/gu, 'ko'], [/कॉल/gu, 'call'], [/फोन/gu, 'phone'],
-          [/करो/gu, 'karo'], [/लगाओ/gu, 'lagao'], [/प्लीज/gu, 'please']
+          [/करो/gu, 'karo'], [/लगाओ/gu, 'lagao'],
+          [/\sपर\s/gu, ' par '], [/^पर\s/gu, 'par '], [/\sपर$/gu, ' par'],
+          [/चलाओ/gu, 'chalao'], [/बजाओ/gu, 'bajao'], [/सुनाओ/gu, 'sunao'],
+          [/गाने/gu, 'gaane'], [/गाना/gu, 'gaana'],
+          [/प्लीज/gu, 'please']
         ];
         for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement);
         return text.replace(/[।,!?]+/g, ' ').replace(/\\s+/g, ' ').trim();
@@ -1345,6 +1349,14 @@
           return q && q.toLowerCase() !== 'youtube' ? q : null;
         }
         if ((m = s.match(/^(.+?)\s+ko\s+youtube\s+par\s+(?:sunao|chalao|bajao)$/i))) {
+          const q = cleanYoutubeQuery(m[1]);
+          return q || null;
+        }
+        if ((m = s.match(/^play\s+(.+?)\s+on\s+youtube$/i))) {
+          const q = cleanYoutubeQuery(m[1]);
+          return q || null;
+        }
+        if ((m = s.match(/^(.+?)\s+youtube\s+par\s+(?:chalao|bajao|sunao|play karo)$/i))) {
           const q = cleanYoutubeQuery(m[1]);
           return q || null;
         }
@@ -1965,13 +1977,18 @@
         // so launch the app/home instead of searching for the word kholo.
         if (/^(open\s+)?youtube(\s+(kholo|open))?$/.test(lower)) {
           if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.openApp === 'function') {
-            window.onZoyaOpenAppResult = (ok, message) => showToast(message || (ok ? 'YouTube open ho gaya' : 'YouTube nahi khul paya'));
+            window.onZoyaOpenAppResult = (ok, message) => {
+              recordTaskOutcome('youtube', Boolean(ok));
+              if (!ok) console.error('[ZoyaAction] YouTube openApp failed:', message);
+              showToast(message || (ok ? 'YouTube open ho gaya' : 'YouTube nahi khul paya'));
+            };
             try { window.ZoyaNativeVoice.openApp('youtube'); }
-            catch (e) { showToast('YouTube launch service error'); }
+            catch (e) { console.error('[ZoyaAction] YouTube openApp bridge error:', e); showToast('YouTube launch service error'); }
             return {
               handled: true,
               reply: 'YouTube khol rahi hoon…',
               badge: 'YouTube',
+              verifyAction: 'youtube',
               linkUrl: 'https://www.youtube.com/',
               linkLabel: 'Open YouTube'
             };
@@ -1994,14 +2011,22 @@
           const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQuery)}`;
           if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.playYoutube === 'function') {
             window.onZoyaYoutubeResult = (ok, message) => {
+              // Real verification comes from the native callback, not from
+              // this spoken reply: record outcome only now, log failures.
+              recordTaskOutcome('youtube', Boolean(ok));
+              if (!ok) {
+                console.error('[ZoyaAction] YouTube execution failed:', message);
+                addMessage('YouTube action fail ho gaya: ' + (message || 'unknown error') + ' — neeche search link tap karke kholein.', false, 'YouTube Error', ytSearchUrl, 'YouTube search kholein');
+              }
               showToast(message || (ok ? 'YouTube khul raha hai…' : 'YouTube nahi khul paya — neeche search tap karein.'));
             };
             try { window.ZoyaNativeVoice.playYoutube(ytQuery); }
-            catch (e) { showToast('YouTube service start nahi ho payi.'); }
+            catch (e) { console.error('[ZoyaAction] YouTube bridge error:', e); showToast('YouTube service start nahi ho payi.'); }
             return {
               handled: true,
-              reply: `YouTube par "${ytQuery}" baja rahi hoon… Agar video auto-play na ho to neeche search result tap karein.`,
+              reply: `YouTube par "${ytQuery}" chalane ki koshish kar rahi hoon… (result confirm karke bataungi)`,
               badge: 'YouTube',
+              verifyAction: 'youtube',
               linkUrl: ytSearchUrl,
               linkLabel: `YouTube search: ${ytQuery}`
             };
@@ -2576,7 +2601,11 @@ Optionally append ONE tag at the end if needed:
         // 2. Local Intents
         const local = await tryLocalCommand(text);
         if (local.handled) {
-          recordTaskOutcome(classifyTask(text).intent, true);
+          // Native-verified actions (YouTube launch, user-confirmed call)
+          // record their outcome in their callbacks, not optimistically here.
+          if (!local.verifyAction && !local.confirmCall) {
+            recordTaskOutcome(classifyTask(text).intent, true);
+          }
           if (!local.skipAdd) {
             const replyEl = addMessage(local.reply, false, local.badge, local.linkUrl, local.linkLabel);
             if (local.confirmCall && replyEl && replyEl.parentElement) {
@@ -2593,6 +2622,8 @@ Optionally append ONE tag at the end if needed:
                 setTimeout(() => { callInProgress = false; }, 15000);
                 window.onZoyaCallResult = (ok, message) => {
                   callInProgress = false;
+                  recordTaskOutcome('call', Boolean(ok));
+                  if (!ok) console.error('[ZoyaAction] Phone call failed:', message);
                   showToast(message || (ok ? 'Calling…' : 'Call nahi ho paya.'));
                   if (!ok) {
                     addMessage('Call nahi ho paya. Neeche button se dialer khulega.', false, 'Smart Calling', 'tel:' + local.confirmCall.number, 'Call ' + local.confirmCall.name);

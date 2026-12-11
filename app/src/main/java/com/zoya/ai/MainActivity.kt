@@ -20,6 +20,7 @@ import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import android.os.Bundle
+import android.util.Log
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -407,15 +408,22 @@ class MainActivity : Activity() {
                     }
                     val launchIntent = match?.activityInfo?.let {
                         packageManager.getLaunchIntentForPackage(it.packageName)
+                    } ?: if (normalized == "youtube") {
+                        packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+                    } else {
+                        null
                     }
                     if (launchIntent == null) {
+                        Log.e("ZoyaAction", "openApp: no launch intent for '$requested' (not installed or not visible)")
                         evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(false, ${JSONObject.quote("$requested app installed nahi hai ya launch nahi ho sakta")})")
                     } else {
                         startActivity(launchIntent)
+                        Log.i("ZoyaAction", "openApp launched '$requested' package=${launchIntent.component?.packageName}")
                         evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(true, ${JSONObject.quote("$requested open ho gaya")})")
                     }
-                } catch (_: Exception) {
-                    evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(false, ${JSONObject.quote("$requested open nahi ho paya")})")
+                } catch (e: Exception) {
+                    Log.e("ZoyaAction", "openApp failed for '$requested': ${e.javaClass.simpleName}: ${e.message}")
+                    evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(false, ${JSONObject.quote("$requested open nahi ho paya: ${e.message}")})")
                 }
             }
         }
@@ -423,27 +431,78 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun playYoutube(query: String?) {
             val cleanQuery = query?.trim().orEmpty()
-            if (cleanQuery.isBlank()) return
-            runOnUiThread {
-                val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-                val searchUri = Uri.parse("https://www.youtube.com/results?search_query=$encoded")
-                val youtubeIntent = Intent(Intent.ACTION_VIEW, searchUri).apply {
-                    setPackage("com.google.android.youtube")
-                }
-                val launched = try {
-                    startActivity(youtubeIntent)
-                    true
-                } catch (_: Exception) {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, searchUri))
-                        true
-                    } catch (_: Exception) { false }
-                }
-                val message = if (launched)
-                    "YouTube par $cleanQuery ke results khul gaye. Gaana chalane ke liye sahi video par tap karein."
-                else "YouTube app/browser nahi khul paya."
-                evalJs("window.onZoyaYoutubeResult && window.onZoyaYoutubeResult($launched, ${JSONObject.quote(message)})")
+            if (cleanQuery.isBlank()) {
+                Log.e("ZoyaAction", "playYoutube called with empty query")
+                evalJs("window.onZoyaYoutubeResult && window.onZoyaYoutubeResult(false, ${JSONObject.quote("YouTube query khaali hai")})")
+                return
             }
+            // Resolve the first matching video on a background thread, then
+            // open its WATCH url (auto-plays in the YouTube app) instead of
+            // only opening search results. Fall back to search, then browser.
+            // Every failure is logged (Logcat tag ZoyaAction) and reported
+            // back to JS — the JS side must not claim success before this.
+            Thread(Runnable {
+                var videoId: String? = null
+                var fetchError: String? = null
+                try {
+                    val connection = URL(YoutubeResolver.searchUrl(cleanQuery))
+                        .openConnection() as HttpURLConnection
+                    connection.connectTimeout = 8000
+                    connection.readTimeout = 8000
+                    connection.setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+                    )
+                    val html = connection.inputStream.bufferedReader().readText()
+                    connection.disconnect()
+                    videoId = YoutubeResolver.firstVideoId(html)
+                } catch (e: Exception) {
+                    fetchError = "${e.javaClass.simpleName}: ${e.message}"
+                    Log.e("ZoyaAction", "YouTube search fetch failed for '$cleanQuery': $fetchError")
+                }
+                val foundId = videoId
+                runOnUiThread {
+                    val target = if (foundId != null) {
+                        YoutubeResolver.watchUrl(foundId)
+                    } else {
+                        YoutubeResolver.searchUrl(cleanQuery)
+                    }
+                    var launched = false
+                    var mode = "search"
+                    var launchError: String? = null
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                        if (foundId != null) {
+                            intent.setPackage("com.google.android.youtube")
+                            mode = "watch-app"
+                        }
+                        startActivity(intent)
+                        launched = true
+                    } catch (e: Exception) {
+                        launchError = "${e.javaClass.simpleName}: ${e.message}"
+                        Log.e("ZoyaAction", "YouTube ${mode} intent failed: $launchError")
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                            launched = true
+                            mode += "-browser"
+                        } catch (e2: Exception) {
+                            launchError = "${e2.javaClass.simpleName}: ${e2.message}"
+                            Log.e("ZoyaAction", "YouTube browser fallback failed: $launchError")
+                        }
+                    }
+                    val message = when {
+                        !launched -> "YouTube action fail ho gaya (${launchError ?: fetchError ?: "unknown error"})"
+                        foundId != null -> "YouTube video khul gaya ($mode, auto-play app/device par depend karta hai): $cleanQuery"
+                        else -> "YouTube search khul gaya ($mode), gaana chalane ke liye video tap karein: $cleanQuery"
+                    }
+                    if (launched) {
+                        Log.i("ZoyaAction", "YouTube launched mode=$mode videoId=$foundId query='$cleanQuery'")
+                    } else {
+                        Log.e("ZoyaAction", "YouTube launch FAILED query='$cleanQuery' fetchError=$fetchError launchError=$launchError")
+                    }
+                    evalJs("window.onZoyaYoutubeResult && window.onZoyaYoutubeResult($launched, ${JSONObject.quote(message)})")
+                }
+            }).start()
         }
 
         @JavascriptInterface

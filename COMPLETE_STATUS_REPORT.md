@@ -349,3 +349,44 @@ fast-forward over 14 intervening commits preserved.
   call connection (after user tap + permission), WhatsApp/SMS send
   taps all remain user phone tests. This docs commit triggers an
   identical-code CI run; its asset is the newest run-numbered file.
+
+## Critical Action Execution Fix (post-audit addendum)
+
+Trace (voice → action): SpeechRecognizer/WebSpeech transcript →
+callbacks (native already normalized; web now via central point) →
+`handleCommand` (`normalizeVoiceCommand` once for typed+native+web) →
+`tryLocalCommand` parsers → native bridges → Android intents →
+callbacks → outcome records.
+
+Bugs found & fixed:
+- Normalizer lacked पर/चलाओ/बजाओ/सुनाओ/गाना(े) → Devanagari
+  "यूट्यूब पर केसरिया चलाओ" misrouted. Added (space-bounded पर rules
+  so परसो is unaffected); Node-verified `youtube par केसरिया chalao`,
+  parser query `केसरिया`.
+- `parseYoutubeCommand` missed "play X on YouTube" and
+  "X youtube par chalao" phrasings. Added; Node-verified.
+- YouTube bridge only opened search results (no playback attempt) and
+  swallowed errors. Now: background search scrape → first `videoId`
+  (pure `YoutubeResolver`, JVM-unit-tested) → WATCH intent in the
+  YouTube app (auto-play behaviour is app/device dependent), falling
+  back to search intent, then browser. All failures logged with
+  `Log.e("ZoyaAction", …)` (Logcat) and reported to JS with the real
+  exception text. Playback start remains device-unverified — the
+  callback distinguishes watch/search/failure modes honestly.
+- False completion fixed: local-command success is no longer recorded
+  optimistically for verifyAction (YouTube) / confirmCall (phone)
+  paths; outcomes are recorded from the native callbacks
+  (`recordTaskOutcome('youtube'|'call', ok)`), failures also
+  `console.error('[ZoyaAction] …')` and surface a fallback link.
+- Open-app failures now Log.e + real error in callback; YouTube has a
+  direct package-launch fallback.
+- Android JVM unit tests added (`YoutubeResolverTest`, 3 tests) and
+  CI step `testDebugUnitTest` added — executed locally: PASS.
+
+Verified here: python suite 51/51 (incl. all prior Node parser cases),
+`testDebugUnitTest` BUILD SUCCESSFUL, local assembleDebug +
+assembleRelease BUILD SUCCESSFUL, release signer `4aa44847…65c2`
+(unchanged permanent key), debug cert unchanged, vc5/vn1.3.
+CI evidence appended after push below. Still requires a physical
+phone: recognizer accuracy, YouTube app actually playing the video,
+call connecting after tap+permission, WhatsApp/SMS send taps.

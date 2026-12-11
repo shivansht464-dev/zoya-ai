@@ -777,3 +777,28 @@ these updates automatically — the files in the repo are the record.
   (f40e39a0...faf), ZIP OK, v2 signature valid same signer, vc5.
 - URL: https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-5-run69.apk
 - Phone tests still Pending (voice/playback/call/sends).
+
+### Step C1 — Critical action execution (YouTube playback + verified outcomes)
+1. Task: trace voice→Android-action flow; real YouTube intent with
+   search+playback; verify results; log real errors; check
+   WhatsApp/call; Node + Android integration tests; signed APK.
+2. Bugs found: normalizer missing पर/चलाओ/बजाओ/सुनाओ (Devanagari
+   routing broken); parsers missed "play X on YouTube" /
+   "X youtube par chalao"; Kotlin playYoutube only opened search
+   results and swallowed exceptions (no Log); outcomes were recorded
+   optimistically before native results (false completion).
+3. Changed: index.html (+asset) normalizer/parser extensions,
+   verifyAction deferral + callback outcome recording + console.error
+   logging; MainActivity playYoutube rewrite (background first-video
+   resolve → watch intent in YouTube app → search/browser fallbacks,
+   Log.i/Log.e ZoyaAction) + openApp logging/package fallback;
+   new pure YoutubeResolver.kt + YoutubeResolverTest.kt (JUnit);
+   build.gradle junit dep; CI testDebugUnitTest step. Backup:
+   zoya-backup-actionfix (outside repo).
+4. Commands/results: sync OK; python 51/51 OK; testDebugUnitTest
+   BUILD SUCCESSFUL; assembleRelease+assembleDebug BUILD SUCCESSFUL;
+   release signer 4aa44847...65c2, debug de0812... preserved, vc5.
+5. Errors/fixes: none new; CI evidence appended after push.
+6. Current/next: push, watch CI, download+verify asset, docs commit.
+7. User action: Pending phone tests — voice commands, actual YouTube
+   playback start, call after confirm tap, WhatsApp/SMS send taps.

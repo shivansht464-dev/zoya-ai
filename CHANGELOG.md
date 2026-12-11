@@ -7,6 +7,16 @@ pushed, built, and its tested APK uploaded to GitHub Releases
 download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
+## Action execution fix — verified YouTube playback intent, real error logging, deferred outcomes (CI verification appended in COMPLETE_STATUS_REPORT.md)
+
+Completed:
+- Full voice→intent trace fixed: central normalization incl.
+  Devanagari पर/चलाओ/बजाओ/सुनाओ; more YouTube phrasings.
+- YouTube: resolves first video and opens WATCH intent in the app
+  (search/browser fallbacks), Logcat ZoyaAction logging, JS outcome
+  recorded only from native callback. JVM unit tests added.
+Pending: on-phone playback/call/send verification (device-untested).
+
 ## Voice fix milestone — central normalization, call confirmation, SMS (CI verification appended in COMPLETE_STATUS_REPORT.md)
 
 Completed:
