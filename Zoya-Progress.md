@@ -159,6 +159,23 @@ these updates automatically — the files in the repo are the record.
    transcript, naturalness, latency numbers, engine list) and Khushi
    service details for comparison. Nothing here is claimed fixed on-device.
 
+### Step 7 — Stage 8: full build + push + CI verification
+1. Task: final tests, local APK build, commit/push branch, verify GitHub
+   Actions, record APK link. No main/PR merge.
+2. Inspected/changed: `assembleDebug` run in repo (Gradle `syncWebAssets`
+   executed, assets unchanged in git); this Progress/Status update.
+3. Commands: `gradle assembleDebug` (Gradle 8.9/JDK 17/SDK 35),
+   `unzip -p …/app-debug.apk assets/index.html | grep …`, unit tests.
+4. Results: BUILD SUCCESSFUL in 2m32s; `app-debug.apk` 1.3M; packaged
+   asset contains `#voiceScreen`, `geminiModels` fallback chain and
+   `google_search`. Tests 27/27. CI verification: see entry appended
+   after the Actions run completes (run/APK link recorded there).
+5. Errors/fixes: none in this step (prior RecognitionListener fix in Step 6).
+6. Current/next: push + verify CI, append result, final report, then stop.
+7. User action: **Pending** — install CI APK on a real phone and run the
+   Pending device checks (mic, live transcript, voice, latency, Gemini
+   with own key). API keys must never be shared/committed.
+
 
 
 ## Stage 0 — Inspection + reconcile remote (done)
@@ -269,6 +286,10 @@ these updates automatically — the files in the repo are the record.
 - Unverified: perceived naturalness + measured latency values — Pending
   real-device test (no device/emulator in this environment).
 
-## Stage 8 — Automated tests + APK build + CI verification (planned)
-- Extended static tests per stage; final `assembleDebug` locally and via CI.
-  On-device voice/mic checks remain explicitly unverified until run on a phone.
+## Stage 8 — Automated tests + APK build + CI verification (in progress)
+- Extended static tests per stage (27 tests); `assembleDebug` verified
+  locally (APK 1.3M; packaged `assets/index.html` verified to contain the
+  voice screen, Gemini fallback and `google_search`). Push to
+  `zoya-agent-improvements` triggers GitHub Actions; run result/APK link
+  recorded after verification in Step 7 entry below. On-device checks
+  remain explicitly unverified until run on a phone.

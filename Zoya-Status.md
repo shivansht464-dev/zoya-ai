@@ -7,11 +7,12 @@
   single source of truth (sync script + Gradle task + CI gate); S2 Gemini
   model selector + 404/403 fallback + `google_search` REST fix; S3
   RECORD_AUDIO before native recognizer + listening-state fix.
-- Current task: Stage 8 — full tests + APK build + push/CI verification
-  (Stages 6–7 committed just before this file's update).
-- Next: final report with APK link; then stop (no main/PR merge).
+- Current task: Stage 8 finishing — local APK built (1.3M, verified
+  contents); pushing branch and verifying GitHub Actions next.
+- Next: record CI result + APK link here, final report, then stop
+  (no main/PR merge).
 - Last verified: unit tests 27/27 pass; `node --check` pass;
-  `compileDebugKotlin` BUILD SUCCESSFUL (Gradle 8.9/JDK 17/SDK 35).
+  `assembleDebug` BUILD SUCCESSFUL locally (Gradle 8.9/JDK 17/SDK 35).
 - Pending (needs user/phone/valid key — not claimed working):
   1. Live Gemini call with user's own key (report exact `404: …` text).
   2. On-phone mic permission + speech recognition test.
