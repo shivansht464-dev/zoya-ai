@@ -254,14 +254,6 @@
           <input id="setAssistantName" type="text" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none" />
         </div>
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1" for="setAssistantMode">Assistant Mode (same Master Agent)</label>
-          <select id="setAssistantMode" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none">
-            <option value="jarvis">Jarvis Mode (Master Agent, saved voice style)</option>
-            <option value="neelima">Neelima Mode (natural female voice priority)</option>
-          </select>
-          <p class="text-[11px] text-slate-400 mt-1">Dono modes ek hi Master Agent pipeline use karte hain; Neelima mode female voice ko priority deta hai.</p>
-        </div>
-        <div>
           <label class="block text-xs font-medium text-slate-300 mb-1" for="setUserName">Your Name (e.g. Boss)</label>
           <input id="setUserName" type="text" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none" />
         </div>
@@ -463,7 +455,6 @@
         apiKey: '',
         languageCode: 'hi-IN',
         voiceStyle: 'feminine',
-        assistantMode: 'jarvis',
         autoSpeak: true,
         streamResponses: true
       };
@@ -1036,15 +1027,11 @@
       }
 
       function getEffectiveVoiceStyle() {
-        // Jarvis mode keeps the saved voice style; Neelima mode always
-        // prioritizes the natural female voice selection path.
-        return settings.assistantMode === 'neelima' ? 'feminine' : (settings.voiceStyle || 'feminine');
+        return settings.voiceStyle || 'feminine';
       }
 
       function getModePromptSuffix() {
-        return settings.assistantMode === 'neelima'
-          ? '\nYou are in Neelima mode: a warm, natural female Hindi/Hinglish assistant. Reply in a friendly, expressive conversational tone with natural pauses.'
-          : '';
+        return '';
       }
 
       function pickVoice(langCode) {
@@ -2846,7 +2833,6 @@ Optionally append ONE tag at the end if needed:
         document.getElementById('setApiKey').value = settings.apiKey;
         document.getElementById('setLang').value = settings.languageCode;
         document.getElementById('setVoiceStyle').value = settings.voiceStyle || 'feminine';
-        document.getElementById('setAssistantMode').value = settings.assistantMode || 'jarvis';
         document.getElementById('setAutoSpeak').checked = settings.autoSpeak;
         document.getElementById('setStreamResponses').checked = settings.streamResponses !== false;
         document.getElementById('setPinInput').value = savedPin || '';
@@ -2962,7 +2948,6 @@ Optionally append ONE tag at the end if needed:
           apiKey: document.getElementById('setApiKey').value.trim(),
           languageCode: document.getElementById('setLang').value,
           voiceStyle: document.getElementById('setVoiceStyle').value,
-          assistantMode: document.getElementById('setAssistantMode').value || 'jarvis',
           autoSpeak: document.getElementById('setAutoSpeak').checked,
           streamResponses: document.getElementById('setStreamResponses').checked
         };
