@@ -19,6 +19,10 @@ import org.json.JSONObject
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
+import android.provider.ContactsContract
+import android.provider.Settings
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.util.Log
 import android.webkit.PermissionRequest
@@ -57,6 +61,15 @@ class MainActivity : Activity() {
     private var lastUtteranceId: String? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var lastLevelMs = 0L
+    private var khushiVoice: KhushiVoice? = null
+    private val contactsPermissionRequest = 4108
+    private var pendingContactQuery: String? = null
+    private var pendingContactRequestId: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val whatsAppTimeout = Runnable {
+        ZoyaAccessibilityService.cancelPendingSend()
+            ?.invoke(false, "WhatsApp mein Send button nahi mila. Message likha hua hai, Send khud dabayein.")
+    }
 
     private data class SpeechRequest(
         val text: String,
@@ -129,6 +142,7 @@ class MainActivity : Activity() {
             }
         }
 
+        khushiVoice = KhushiVoice(this)
         initTextToSpeech()
         webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
     }
@@ -160,7 +174,7 @@ class MainActivity : Activity() {
                     })
                     pendingSpeech?.let { request ->
                         pendingSpeech = null
-                        speakNow(request)
+                        speakWithAndroidTts(request)
                     }
                 } else {
                     reportTtsError("Android Text-to-Speech engine unavailable. Install Hindi voice data in system TTS settings.")
@@ -179,6 +193,24 @@ class MainActivity : Activity() {
     }
 
     private fun speakNow(request: SpeechRequest) {
+        // Natural female voice (Khushi Warm Voice server) first; Android TTS
+        // speaks whatever the server could not (no token, offline, error).
+        val kv = khushiVoice
+        if (kv != null && kv.hasToken() && request.voiceStyle != "android") {
+            try { textToSpeech?.stop() } catch (_: Exception) { }
+            lastUtteranceId = null
+            val started = kv.speak(
+                request.text,
+                onStart = { evalJs("window.onZoyaNativeTtsStart && window.onZoyaNativeTtsStart()") },
+                onDone = { evalJs("window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()") },
+                onFail = { rest -> speakWithAndroidTts(request.copy(text = rest)) }
+            )
+            if (started) return
+        }
+        speakWithAndroidTts(request)
+    }
+
+    private fun speakWithAndroidTts(request: SpeechRequest) {
         val engine = textToSpeech
         if (!ttsReady || engine == null) {
             pendingSpeech = request
@@ -245,6 +277,18 @@ class MainActivity : Activity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == contactsPermissionRequest) {
+            val query = pendingContactQuery
+            val reqId = pendingContactRequestId.orEmpty()
+            pendingContactQuery = null
+            pendingContactRequestId = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && query != null) {
+                queryContacts(query, reqId)
+            } else {
+                contactsResult(reqId, JSONArray(), true)
+            }
+            return
+        }
         if (requestCode == notificationPermissionRequest) {
             val title = pendingNotificationTitle
             val body = pendingNotificationBody
@@ -369,6 +413,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 pendingSpeech = null
                 lastUtteranceId = null
+                khushiVoice?.stop()
                 textToSpeech?.stop()
                 if (::webView.isInitialized) webView.evaluateJavascript(
                     "window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()", null
@@ -585,6 +630,71 @@ class MainActivity : Activity() {
             }
         }
 
+        // ===== Phone agent: contacts, WhatsApp auto-send, return to Zoya =====
+        @JavascriptInterface
+        fun findContacts(name: String?, requestId: String?) {
+            runOnUiThread {
+                val query = name?.trim().orEmpty()
+                val reqId = requestId.orEmpty()
+                if (query.isEmpty()) {
+                    contactsResult(reqId, JSONArray(), false)
+                    return@runOnUiThread
+                }
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                    pendingContactQuery = query
+                    pendingContactRequestId = reqId
+                    requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), contactsPermissionRequest)
+                } else {
+                    queryContacts(query, reqId)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun agentStatus(): String = JSONObject()
+            .put("accessibility", ZoyaAccessibilityService.isEnabled(this@MainActivity))
+            .put("contacts", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
+            .put("call", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED)
+            .put("khushiVoice", khushiVoice?.hasToken() == true)
+            .toString()
+
+        @JavascriptInterface
+        fun openAccessibilitySettings() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } catch (_: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) { }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun sendWhatsApp(phone: String?, message: String?) {
+            runOnUiThread { launchWhatsApp(phone.orEmpty(), message?.trim().orEmpty()) }
+        }
+
+        @JavascriptInterface
+        fun returnToZoya(delayMs: Int): Boolean {
+            val service = ZoyaAccessibilityService.instance ?: return false
+            service.bringZoyaToFrontAfter(delayMs.toLong())
+            return true
+        }
+
+        // ===== Natural voice (Khushi Warm Voice server) =====
+        @JavascriptInterface
+        fun setKhushiToken(token: String?) {
+            val kv = khushiVoice ?: return
+            kv.saveTokenIfValid(token.orEmpty()) { ok, message ->
+                evalJs("window.onZoyaVoiceTokenResult && window.onZoyaVoiceTokenResult($ok, ${JSONObject.quote(message)})")
+            }
+        }
+
+        @JavascriptInterface
+        fun clearKhushiToken() {
+            khushiVoice?.clearToken()
+        }
+
         @JavascriptInterface
         fun startListening(language: String?) {
             runOnUiThread {
@@ -604,6 +714,94 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun contactsResult(requestId: String, results: JSONArray, denied: Boolean) {
+        evalJs("window.onZoyaContactsResult && window.onZoyaContactsResult(${JSONObject.quote(requestId)}, ${JSONObject.quote(results.toString())}, $denied)")
+    }
+
+    private fun queryContacts(query: String, requestId: String) {
+        Thread(Runnable {
+            val results = JSONArray()
+            try {
+                contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER
+                    ),
+                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
+                    arrayOf("%$query%"),
+                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+                )?.use { cursor ->
+                    val seen = HashSet<String>()
+                    while (cursor.moveToNext() && results.length() < 20) {
+                        val name = cursor.getString(0) ?: continue
+                        val number = cursor.getString(1) ?: continue
+                        val key = name.lowercase(Locale.ROOT) + "|" + number.filter { it.isDigit() }.takeLast(10)
+                        if (seen.add(key)) results.put(JSONObject().put("name", name).put("phone", number))
+                    }
+                }
+                Log.i("ZoyaAction", "contacts lookup '${query}' -> ${results.length()} match(es)")
+            } catch (e: Exception) {
+                Log.e("ZoyaAction", "contacts lookup failed: ${e.message}")
+            }
+            contactsResult(requestId, results, false)
+        }).start()
+    }
+
+    private fun whatsAppResult(status: String, message: String) {
+        evalJs("window.onZoyaWhatsAppResult && window.onZoyaWhatsAppResult(${JSONObject.quote(status)}, ${JSONObject.quote(message)})")
+    }
+
+    private fun launchWhatsApp(phone: String, message: String) {
+        val digits = phone.filter { it.isDigit() }
+        if (digits.length < 8) {
+            whatsAppResult("failed", "Sahi WhatsApp number nahi mila")
+            return
+        }
+        val uri = Uri.parse(
+            "https://api.whatsapp.com/send?phone=$digits" +
+                if (message.isNotEmpty()) "&text=" + Uri.encode(message) else ""
+        )
+        val auto = message.isNotEmpty() && ZoyaAccessibilityService.isEnabled(this)
+        if (auto) {
+            ZoyaAccessibilityService.armWhatsAppSend(20000L) { ok, text ->
+                mainHandler.removeCallbacks(whatsAppTimeout)
+                whatsAppResult(if (ok) "sent" else "failed", text)
+            }
+            mainHandler.removeCallbacks(whatsAppTimeout)
+            mainHandler.postDelayed(whatsAppTimeout, 20500L)
+        }
+        var launched = false
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b", null)) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, uri)
+                if (pkg != null) intent.setPackage(pkg)
+                startActivity(intent)
+                launched = true
+                break
+            } catch (_: Exception) { }
+        }
+        if (!launched) {
+            ZoyaAccessibilityService.cancelPendingSend()
+            mainHandler.removeCallbacks(whatsAppTimeout)
+            whatsAppResult("failed", "WhatsApp install nahi hai ya khul nahi paya")
+            return
+        }
+        Log.i("ZoyaAction", "WhatsApp opened auto=$auto")
+        if (!auto) {
+            whatsAppResult(
+                "opened",
+                if (message.isEmpty()) "WhatsApp chat khul gayi"
+                else "Message likh diya hai, Send aapko dabana hoga. Accessibility ON karne par Zoya khud bhejegi."
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        evalJs("window.onZoyaResume && window.onZoyaResume()")
     }
 
     private fun evalJs(script: String) {
@@ -853,6 +1051,9 @@ class MainActivity : Activity() {
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         textToSpeech = null
+        mainHandler.removeCallbacks(whatsAppTimeout)
+        khushiVoice?.shutdown()
+        khushiVoice = null
         super.onDestroy()
     }
 }

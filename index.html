@@ -296,6 +296,22 @@
           <button id="testVoiceBtn" type="button" class="mt-2 px-3 py-2 rounded-lg bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Test Zoya Voice</button>
           <p id="voiceStatusText" class="text-[11px] text-slate-400 mt-1">Test Voice dabane par is device ki TTS/voice availability yahan dikhegi.</p>
         </div>
+        <div class="rounded-xl border border-pink-400/25 bg-pink-500/5 p-3">
+          <label class="block text-xs font-semibold text-pink-200 mb-1" for="setKhushiToken">Khushi natural female voice</label>
+          <p class="text-[11px] text-slate-400 mb-2">Apne Khushi Warm Voice server ka app token ek baar daalein. Token sirf is phone par save hota hai. Token na ho ya internet na ho to phone ki awaaz chalegi.</p>
+          <input id="setKhushiToken" type="password" autocomplete="off" placeholder="Khushi app token paste karein..." class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-pink-400 focus:outline-none" />
+          <div class="flex gap-2 mt-2">
+            <button id="saveKhushiTokenBtn" type="button" class="px-3 py-2 rounded-lg bg-pink-400/20 border border-pink-400/40 text-pink-100 text-xs font-semibold">Save &amp; check</button>
+            <button id="clearKhushiTokenBtn" type="button" class="px-3 py-2 rounded-lg bg-slate-700/40 border border-slate-500/30 text-slate-300 text-xs">Hatao</button>
+          </div>
+          <p id="khushiVoiceStatus" class="text-[11px] text-slate-400 mt-1">Natural voice sirf Android app (APK) mein chalti hai.</p>
+        </div>
+        <div class="rounded-xl border border-emerald-400/25 bg-emerald-500/5 p-3">
+          <p class="text-xs font-semibold text-emerald-200 mb-1">Phone Agent (call, WhatsApp, YouTube)</p>
+          <p class="text-[11px] text-slate-400 mb-2">WhatsApp par message khud bhejne aur kaam ke baad wapas Zoya par aane ke liye Accessibility mein "Zoya AI Agent" ON karein.</p>
+          <button id="openAccessibilityBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-400/20 border border-emerald-400/40 text-emerald-100 text-xs font-semibold">Accessibility kholein</button>
+          <p id="agentStatusText" class="text-[11px] text-slate-400 mt-1"></p>
+        </div>
         <div class="flex items-center justify-between pt-1">
           <div>
             <p class="text-sm font-medium text-white">Speak Responses Aloud (TTS)</p>
@@ -1379,9 +1395,9 @@
 
       const TOOL_REGISTRY = [
         { name: 'youtube.play', permission: 'external-app intent', confirmation: 'launch result reported; playback on device' },
-        { name: 'whatsapp.send', permission: 'external-app intent', confirmation: 'user taps Send inside WhatsApp' },
+        { name: 'whatsapp.send', permission: 'external-app intent + Zoya Accessibility (optional)', confirmation: 'explicit user command; auto Send when Accessibility is ON, else user taps Send' },
         { name: 'sms.prepare', permission: 'external-app intent', confirmation: 'user reviews and taps Send in Messaging app' },
-        { name: 'phone.call', permission: 'CALL_PHONE (runtime)', confirmation: 'explicit Call-button tap in chat first, then permission prompt' },
+        { name: 'phone.call', permission: 'CALL_PHONE + READ_CONTACTS (runtime)', confirmation: 'explicit user command ("X ko call karo"); Call button only in the older bridge' },
         { name: 'device.local', permission: 'none', confirmation: 'none (timer/time/battery/vibrate)' },
         { name: 'web.search', permission: 'network', confirmation: 'none' },
         { name: 'memory.manage', permission: 'local storage only', confirmation: 'explicit save/delete commands' },
@@ -2435,6 +2451,305 @@ Optionally append ONE tag at the end if needed:
         }
       }
 
+      // ===== Zoya Phone Agent: call, WhatsApp, YouTube, apps, multi-step =====
+      // Runs only in the Android app (native bridge). Explicit user commands
+      // are executed directly; every step reports a verified result.
+      function hasPhoneAgent() {
+        return Boolean(window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.sendWhatsApp === 'function');
+      }
+
+      function phoneAgentStatus() {
+        try { return JSON.parse(window.ZoyaNativeVoice.agentStatus()); } catch (e) { return {}; }
+      }
+
+      // ===AGENT-PURE-START===
+      function agentStepKind(step) {
+        const s = String(step || '').trim();
+        if (!s) return null;
+        if (/^(open\s+)?youtube(\s+(kholo|open))?$/i.test(s)) return 'openapp';
+        if (parseSmsCommand(s) !== null) return 'sms';
+        if (parseWhatsAppCommand(s) !== null) return 'whatsapp';
+        if (parseCallCommand(s) !== null) return 'call';
+        if (/^(open|launch)\s+\S/i.test(s) || /\s(kholo|open karo)$/i.test(s)) return 'openapp';
+        if (parseYoutubeCommand(s) !== null) return 'youtube';
+        if (/\b(timer|battery|vibrate|samay|kitne baje)\b/i.test(s) || /^notify\s/i.test(s)) return 'local';
+        return null;
+      }
+
+      // "Instagram kholo phir Rahul ko WhatsApp karo late hoon aur phir Kesariya chalao"
+      // Splits only when every part is a recognised action, so a message that
+      // merely contains "phir" is never cut in half.
+      function splitMultiStepCommand(text) {
+        const parts = String(text || '')
+          .split(/\s*,?\s*\b(?:aur\s+phir|aur\s+fir|uske\s+baad|iske\s+baad|and\s+then|phir|fir|then)\b\s*/i)
+          .map(p => p.trim().replace(/^(?:aur|and)\s+/i, '').replace(/[,.]+$/, '').trim())
+          .filter(Boolean);
+        if (parts.length < 2) return null;
+        if (!parts.every(p => agentStepKind(p) !== null)) return null;
+        return parts;
+      }
+
+      // Screen-taking steps (YouTube, opening an app) go last so the song or
+      // app stays on screen; messages and calls run first.
+      function orderAgentSteps(steps) {
+        const isScreen = (s) => ['youtube', 'openapp'].includes(agentStepKind(s));
+        return steps.filter(s => !isScreen(s)).concat(steps.filter(isScreen));
+      }
+
+      // Pure ranking helper: exact name > starts with > contains. Returns
+      // { contact } or { ambiguous: [...] } or null.
+      function pickBestContact(query, list) {
+        const q = String(query || '').toLowerCase().trim();
+        if (!q || !Array.isArray(list) || !list.length) return null;
+        const norm = (n) => String(n || '').toLowerCase().trim();
+        const digits = (p) => String(p || '').replace(/\D/g, '').slice(-10);
+        const tiers = [
+          list.filter(c => norm(c.name) === q),
+          list.filter(c => norm(c.name).split(/\s+/)[0] === q),
+          list.filter(c => norm(c.name).startsWith(q)),
+          list
+        ];
+        for (const tier of tiers) {
+          if (!tier.length) continue;
+          const unique = [...new Map(tier.map(c => [digits(c.phone), c])).values()];
+          if (unique.length === 1) return { contact: unique[0] };
+          const names = [...new Set(unique.map(c => c.name))];
+          if (names.length === 1) return { contact: unique[0] };
+          return { ambiguous: unique.slice(0, 5) };
+        }
+        return null;
+      }
+
+      // ===AGENT-PURE-END===
+
+      function waitForCallback(name, timeoutMs) {
+        return new Promise(resolve => {
+          let finished = false;
+          const timer = setTimeout(() => {
+            if (finished) return;
+            finished = true;
+            resolve({ timeout: true, args: [] });
+          }, timeoutMs);
+          window[name] = (...args) => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            resolve({ timeout: false, args });
+          };
+        });
+      }
+
+      function waitForZoyaVisible(timeoutMs) {
+        return new Promise(resolve => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            document.removeEventListener('visibilitychange', onVis);
+            window.onZoyaResume = null;
+            resolve();
+          };
+          const onVis = () => { if (document.visibilityState === 'visible') setTimeout(finish, 400); };
+          document.addEventListener('visibilitychange', onVis);
+          window.onZoyaResume = () => setTimeout(finish, 400);
+          setTimeout(finish, timeoutMs);
+        });
+      }
+
+      let contactRequestCounter = 0;
+      async function searchPhoneContacts(name) {
+        if (!window.ZoyaNativeVoice || typeof window.ZoyaNativeVoice.findContacts !== 'function') return { list: [], denied: false };
+        const reqId = 'c' + (++contactRequestCounter);
+        const pending = new Promise(resolve => {
+          const timer = setTimeout(() => resolve({ list: [], denied: false }), 30000);
+          const prev = window.onZoyaContactsResult;
+          window.onZoyaContactsResult = (id, json, denied) => {
+            if (id !== reqId) { if (prev) prev(id, json, denied); return; }
+            clearTimeout(timer);
+            window.onZoyaContactsResult = prev;
+            let list = [];
+            try { list = JSON.parse(json || '[]'); } catch (e) {}
+            resolve({ list, denied: Boolean(denied) });
+          };
+        });
+        try { window.ZoyaNativeVoice.findContacts(name, reqId); } catch (e) { return { list: [], denied: false }; }
+        return pending;
+      }
+
+      async function resolveAgentContact(target) {
+        const local = findContact(target);
+        if (local && local.phone) return { name: local.name, phone: local.phone };
+        const number = extractPhoneNumber(target);
+        if (number) return { name: target, phone: number };
+        const aliases = { mummy: ['mummy', 'mom', 'maa', 'mother', 'mumma'], mom: ['mom', 'mummy', 'maa', 'mother'], maa: ['maa', 'mummy', 'mom', 'mother'], papa: ['papa', 'dad', 'father', 'pappa'], dad: ['dad', 'papa', 'father'] };
+        const tries = aliases[String(target).toLowerCase().trim()] || [target];
+        let denied = false;
+        for (const name of tries) {
+          const res = await searchPhoneContacts(name);
+          denied = denied || res.denied;
+          const pick = pickBestContact(name, res.list);
+          if (pick && pick.contact) return { name: pick.contact.name, phone: pick.contact.phone };
+          if (pick && pick.ambiguous) return { ambiguous: pick.ambiguous };
+        }
+        return { notFound: true, denied };
+      }
+
+      function contactProblem(target, resolved) {
+        if (resolved.ambiguous) {
+          return `"${target}" naam ke kai contact mile: ${resolved.ambiguous.map(c => c.name).join(', ')}. Pura naam bolo.`;
+        }
+        if (resolved.denied) return 'Contacts ki permission nahi mili. Settings > Apps > Zoya AI > Permissions mein Contacts Allow karo.';
+        return `"${target}" phone ke contacts mein nahi mila.`;
+      }
+
+      async function runAgentStep(step, isLast) {
+        const kind = agentStepKind(step);
+        const bridge = window.ZoyaNativeVoice;
+        if (kind === 'call') {
+          const target = parseCallCommand(step);
+          const who = await resolveAgentContact(target);
+          if (!who.phone) return { ok: false, msg: contactProblem(target, who) };
+          const agentDialNumber = String(who.phone).replace(/[^\d+]/g, '');
+          const wait = waitForCallback('onZoyaCallResult', 20000);
+          try { bridge.callPhone(agentDialNumber); } catch (e) { return { ok: false, msg: 'Call service start nahi ho payi' }; }
+          const r = await wait;
+          const ok = !r.timeout && Boolean(r.args[0]);
+          recordTaskOutcome('call', ok);
+          if (ok && !isLast) {
+            if (bridge.returnToZoya(2500)) await waitForZoyaVisible(8000);
+          }
+          return { ok, msg: ok ? `${who.name} ko call laga di` : `${who.name} ko call nahi lag payi${r.args[1] ? ' (' + r.args[1] + ')' : ''}` };
+        }
+        if (kind === 'whatsapp') {
+          const wa = parseWhatsAppCommand(step);
+          const who = await resolveAgentContact(wa.target);
+          if (!who.phone) return { ok: false, msg: contactProblem(wa.target, who) };
+          const phone = normalizePhoneDigits(who.phone);
+          const wait = waitForCallback('onZoyaWhatsAppResult', 25000);
+          try { bridge.sendWhatsApp(phone, wa.message || ''); } catch (e) { return { ok: false, msg: 'WhatsApp service start nahi ho payi' }; }
+          const r = await wait;
+          const status = r.timeout ? 'failed' : r.args[0];
+          recordTaskOutcome('whatsapp', status === 'sent');
+          if (status === 'sent') {
+            await waitForZoyaVisible(5000);
+            return { ok: true, msg: `${who.name} ko WhatsApp bhej diya: "${wa.message}"` };
+          }
+          if (status === 'opened') {
+            if (!isLast) await waitForZoyaVisible(60000);
+            return { ok: !wa.message, msg: wa.message ? `${who.name} ki WhatsApp chat mein message likh diya, Send aapko dabana hoga` : `${who.name} ki WhatsApp chat khol di`, needsAccessibility: Boolean(wa.message) };
+          }
+          if (!isLast) await waitForZoyaVisible(30000);
+          return { ok: false, msg: `${who.name} ko WhatsApp nahi gaya${r.args[1] ? ' (' + r.args[1] + ')' : ''}` };
+        }
+        if (kind === 'youtube') {
+          const query = parseYoutubeCommand(step);
+          const wait = waitForCallback('onZoyaYoutubeResult', 15000);
+          try { bridge.playYoutube(query); } catch (e) { return { ok: false, msg: 'YouTube service start nahi ho payi' }; }
+          const r = await wait;
+          const ok = !r.timeout && Boolean(r.args[0]);
+          recordTaskOutcome('youtube', ok);
+          if (ok && !isLast && bridge.returnToZoya(5000)) await waitForZoyaVisible(10000);
+          return { ok, msg: ok ? `YouTube par "${query}" chala diya` : `YouTube par "${query}" nahi chal paya` };
+        }
+        if (kind === 'openapp') {
+          const app = /^(open\s+)?youtube(\s+(kholo|open))?$/i.test(step)
+            ? 'youtube'
+            : step.replace(/^(open|launch)\s+/i, '').replace(/\s+(kholo|open karo)$/i, '').trim();
+          const wait = waitForCallback('onZoyaOpenAppResult', 10000);
+          try { bridge.openApp(app); } catch (e) { return { ok: false, msg: app + ' nahi khul paya' }; }
+          const r = await wait;
+          const ok = !r.timeout && Boolean(r.args[0]);
+          if (ok && !isLast && bridge.returnToZoya(3000)) await waitForZoyaVisible(8000);
+          return { ok, msg: ok ? `${app} khol diya` : `${app} nahi khul paya${r.args[1] ? ' (' + r.args[1] + ')' : ''}` };
+        }
+        const local = await tryLocalCommand(step);
+        return { ok: Boolean(local.handled), msg: local.reply || (local.handled ? 'ho gaya' : 'samajh nahi aaya'), linkUrl: local.linkUrl, linkLabel: local.linkLabel };
+      }
+
+      function offerAccessibilitySetup() {
+        const el = addMessage('WhatsApp par message khud bhejne ke liye ek baar Accessibility mein "Zoya AI Agent" ON karna hoga. Neeche button dabao, "Installed apps" (ya "Downloaded apps") mein Zoya AI Agent chuno aur ON karo. "Restricted setting" aaye to Settings > Apps > Zoya AI > ⋮ > "Allow restricted settings" dabao.', false, 'Agent Setup');
+        if (el && el.parentElement) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/25 border border-emerald-400/40 text-xs font-semibold text-emerald-200';
+          btn.textContent = '⚙️ Accessibility kholo';
+          btn.addEventListener('click', () => { try { window.ZoyaNativeVoice.openAccessibilitySettings(); } catch (e) {} });
+          el.parentElement.appendChild(btn);
+        }
+      }
+
+      let agentBusy = false;
+      async function runPhoneAgent(steps) {
+        if (agentBusy) {
+          addMessage('Ek kaam pehle se chal raha hai, thoda ruko.', false, 'Zoya Agent');
+          return;
+        }
+        agentBusy = true;
+        const ordered = orderAgentSteps(steps);
+        const results = [];
+        try {
+          if (ordered.length > 1) {
+            addMessage('Theek hai, ' + ordered.length + ' kaam ek ke baad ek kar rahi hoon…', false, 'Zoya Agent');
+          }
+          for (let i = 0; i < ordered.length; i++) {
+            let res;
+            try { res = await runAgentStep(ordered[i], i === ordered.length - 1); }
+            catch (e) { console.error('[ZoyaAction] agent step failed', e); res = { ok: false, msg: 'Error: ' + (e && e.message ? e.message : e) }; }
+            results.push(res);
+          }
+        } finally {
+          agentBusy = false;
+        }
+        const summary = results.length === 1
+          ? results[0].msg
+          : results.map((r, i) => (r.ok ? '✅ ' : '❌ ') + (i + 1) + '. ' + r.msg).join('\n');
+        const last = results[results.length - 1] || {};
+        addMessage(summary, false, 'Zoya Agent', last.linkUrl, last.linkLabel);
+        rememberChat(false, summary);
+        speakText(results.length === 1 ? summary : results.map(r => r.msg).join('. '));
+        if (results.some(r => r.needsAccessibility)) offerAccessibilitySetup();
+        setOrbState('IDLE');
+      }
+
+      function initAgentAndVoiceSettings() {
+        const native = window.ZoyaNativeVoice;
+        const tokenInput = document.getElementById('setKhushiToken');
+        const statusEl = document.getElementById('khushiVoiceStatus');
+        const agentEl = document.getElementById('agentStatusText');
+        const refresh = () => {
+          if (!native || typeof native.agentStatus !== 'function') return;
+          const st = phoneAgentStatus();
+          if (statusEl) statusEl.textContent = st.khushiVoice ? '✅ Khushi ki natural awaaz ON hai.' : 'Token nahi hai, abhi phone ki awaaz chal rahi hai.';
+          if (agentEl) agentEl.textContent = st.accessibility ? '✅ Accessibility ON hai: WhatsApp message Zoya khud bhejegi.' : '⚠️ Accessibility OFF hai: WhatsApp mein Send aapko dabana hoga.';
+        };
+        const saveBtn = document.getElementById('saveKhushiTokenBtn');
+        if (saveBtn) saveBtn.addEventListener('click', () => {
+          if (!native || typeof native.setKhushiToken !== 'function') { showToast('Natural voice sirf Android app mein chalti hai.'); return; }
+          const value = (tokenInput && tokenInput.value || '').trim();
+          if (!value) { showToast('Pehle token paste karein.'); return; }
+          if (statusEl) statusEl.textContent = 'Token check ho raha hai…';
+          window.onZoyaVoiceTokenResult = (ok, message) => {
+            if (tokenInput) tokenInput.value = '';
+            if (statusEl) statusEl.textContent = (ok ? '✅ ' : '❌ ') + message;
+            showToast(message);
+            if (ok) speakText('Hii! Ab main Khushi ki natural awaaz mein baat karungi.', true);
+          };
+          try { native.setKhushiToken(value); } catch (e) { showToast('Voice service error'); }
+        });
+        const clearBtn = document.getElementById('clearKhushiTokenBtn');
+        if (clearBtn) clearBtn.addEventListener('click', () => {
+          try { native && native.clearKhushiToken && native.clearKhushiToken(); } catch (e) {}
+          refresh();
+        });
+        const accBtn = document.getElementById('openAccessibilityBtn');
+        if (accBtn) accBtn.addEventListener('click', () => {
+          if (native && typeof native.openAccessibilitySettings === 'function') native.openAccessibilitySettings();
+          else showToast('Ye sirf Android app mein chalta hai.');
+        });
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+        refresh();
+      }
+
       async function handleCommand(rawText) {
         // Single normalization point for typed text AND both speech
         // pipelines (native + Web SpeechRecognition): Devanagari/Hindi
@@ -2595,6 +2910,17 @@ Optionally append ONE tag at the end if needed:
             speakText(reply);
           }
           return;
+        }
+
+        // 0. Phone agent (APK): direct call / WhatsApp auto-send and
+        // multi-step commands like "X kholo phir Y ko call karo".
+        if (hasPhoneAgent()) {
+          const multi = splitMultiStepCommand(text);
+          const singleKind = multi ? null : agentStepKind(text);
+          if (multi || singleKind === 'call' || singleKind === 'whatsapp') {
+            await runPhoneAgent(multi || [text]);
+            return;
+          }
         }
 
         // 1. Custom Routines
@@ -3073,6 +3399,7 @@ Optionally append ONE tag at the end if needed:
         }
       });
 
+      initAgentAndVoiceSettings();
       document.getElementById('testVoiceBtn').addEventListener('click', () => {
         unlockSpeech();
         const statusEl = document.getElementById('voiceStatusText');

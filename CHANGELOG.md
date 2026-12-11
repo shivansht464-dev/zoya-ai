@@ -7,6 +7,24 @@ pushed, built, and its tested APK uploaded to GitHub Releases
 download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
+## 1.4 (code 6): Phone agent + natural Khushi voice
+
+Completed:
+- Direct calls by name: "Rahul ko call karo" looks up the phone's contacts
+  (READ_CONTACTS) and calls with ACTION_CALL. Ambiguous names ask for the
+  full name.
+- WhatsApp auto-send: opens the chat with the message and, when the
+  "Zoya AI Agent" accessibility service is ON, presses Send once and brings
+  Zoya back. Without it, the message is prefilled and the user taps Send.
+- Multi-step commands joined with phir / aur phir / uske baad / then; steps
+  run one after another, YouTube/app-opening steps run last, and Zoya
+  reports a result per step.
+- Natural female voice from the Khushi Warm Voice server (Leda), sentence
+  by sentence with prefetch and phone cache. The app token is entered once
+  in Settings and stored only in app-private storage; Android TTS remains
+  the fallback.
+- Device status: NOT YET TESTED on a physical phone.
+
 ## Single-Zoya identity + action safety (CI verification appended in COMPLETE_STATUS_REPORT.md)
 
 Completed:

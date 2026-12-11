@@ -340,7 +340,9 @@ class TestWhatsAppAndCalls(unittest.TestCase):
         self.assertIn("normalizePhoneDigits(rawPhone)", INDEX)
         self.assertIn("confirm karke Send dabayein", INDEX)
 
-    def test_call_requires_explicit_confirmation(self):
+    def test_call_bridge_and_legacy_confirmation(self):
+        # Explicit commands ("X ko call karo") now call directly through the
+        # phone agent; the older Call-button flow remains as a fallback.
         self.assertIn("fun callPhone(", KOTLIN)
         self.assertIn("Intent.ACTION_CALL", KOTLIN)
         self.assertIn("callPermissionRequest", KOTLIN)
@@ -349,7 +351,6 @@ class TestWhatsAppAndCalls(unittest.TestCase):
         self.assertIn("confirmCall", INDEX)
         self.assertIn("Confirm karke call karein", INDEX)
         self.assertIn("window.ZoyaNativeVoice.callPhone(local.confirmCall.number)", INDEX)
-        self.assertNotIn("window.ZoyaNativeVoice.callPhone(dialNumber)", INDEX)
 
     def test_sms_prepare_review_send(self):
         self.assertIn("function parseSmsCommand", INDEX)
@@ -514,8 +515,8 @@ class TestReleaseSigning(unittest.TestCase):
         self.assertIn("RELEASE_KEYSTORE_PATH", gradle)
         self.assertIn("RELEASE_STORE_PASSWORD", gradle)
         self.assertIn("signingConfig signingConfigs.release", gradle)
-        self.assertIn("versionCode 5", gradle)
-        self.assertIn("versionName '1.3'", gradle)
+        self.assertGreaterEqual(int(re.search(r"versionCode (\d+)", gradle).group(1)), 5)
+        self.assertRegex(gradle, r"versionName '\d+\.\d+'")
         # No keystore/password material may ever be committed:
         self.assertNotIn("storePassword '", gradle)
 
@@ -560,3 +561,60 @@ class TestMemoryAndAgentInvariants(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPhoneAgent(unittest.TestCase):
+    def test_multi_step_split_order_and_contact_pick(self):
+        start = INDEX.index("// ===PURE-TESTABLE-START===")
+        end = INDEX.index("// ===PURE-TESTABLE-END===")
+        a_start = INDEX.index("// ===AGENT-PURE-START===")
+        a_end = INDEX.index("// ===AGENT-PURE-END===")
+        script = INDEX[start:end] + INDEX[a_start:a_end] + """
+const assert = require('assert');
+assert.strictEqual(agentStepKind('Rahul ko call karo'), 'call');
+assert.strictEqual(agentStepKind('Rahul ko whatsapp karo late hoon'), 'whatsapp');
+assert.strictEqual(agentStepKind('YouTube par Kesariya chalao'), 'youtube');
+assert.strictEqual(agentStepKind('Instagram kholo'), 'openapp');
+assert.strictEqual(agentStepKind('kaise ho'), null);
+const steps = splitMultiStepCommand('Instagram kholo phir Rahul ko whatsapp karo late hoon aur phir Mummy ko call karo');
+assert.deepStrictEqual(steps, ['Instagram kholo', 'Rahul ko whatsapp karo late hoon', 'Mummy ko call karo']);
+assert.deepStrictEqual(orderAgentSteps(steps), ['Rahul ko whatsapp karo late hoon', 'Mummy ko call karo', 'Instagram kholo']);
+assert.strictEqual(splitMultiStepCommand('Rahul ko call karo'), null);
+assert.strictEqual(splitMultiStepCommand('main phir se try karunga'), null);
+assert.deepStrictEqual(splitMultiStepCommand('Kesariya chalao then Papa ko call karo'), ['Kesariya chalao', 'Papa ko call karo']);
+const list = [{name: 'Rahul Sharma', phone: '+91 98765 43210'}, {name: 'Rahul', phone: '98111 22233'}];
+assert.strictEqual(pickBestContact('rahul', list).contact.phone, '98111 22233');
+assert.ok(pickBestContact('rah', [{name: 'Rahul A', phone: '1111111111'}, {name: 'Rahul B', phone: '2222222222'}]).ambiguous);
+assert.strictEqual(pickBestContact('amit', [{name: 'Amit', phone: '98765 43210'}, {name: 'Amit', phone: '+919876543210'}]).contact.name, 'Amit');
+assert.strictEqual(pickBestContact('x', []), null);
+console.log('agent-ok');
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+            f.write(script)
+            path = f.name
+        result = subprocess.run(["node", path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("agent-ok", result.stdout)
+
+    def test_native_agent_wiring(self):
+        self.assertIn("fun sendWhatsApp(", KOTLIN)
+        self.assertIn("fun findContacts(", KOTLIN)
+        self.assertIn("fun returnToZoya(", KOTLIN)
+        self.assertIn("android.permission.READ_CONTACTS", MANIFEST)
+        self.assertIn("android.permission.BIND_ACCESSIBILITY_SERVICE", MANIFEST)
+        self.assertIn('android:launchMode="singleTask"', MANIFEST)
+        service = (ROOT / "app/src/main/java/com/zoya/ai/ZoyaAccessibilityService.kt").read_text(encoding="utf-8")
+        self.assertIn("armWhatsAppSend", service)
+        self.assertIn("bringZoyaToFront", service)
+        config = (ROOT / "app/src/main/res/xml/zoya_accessibility_service.xml").read_text(encoding="utf-8")
+        self.assertIn('android:packageNames="com.whatsapp,com.whatsapp.w4b"', config)
+        self.assertIn("runPhoneAgent(multi || [text])", INDEX)
+        self.assertIn("window.onZoyaWhatsAppResult", KOTLIN)
+
+    def test_khushi_voice_token_never_in_source(self):
+        voice = (ROOT / "app/src/main/java/com/zoya/ai/KhushiVoice.kt").read_text(encoding="utf-8")
+        self.assertIn("X-App-Token", voice)
+        self.assertIn("MODE_PRIVATE", voice)
+        self.assertIn("fun setKhushiToken(", KOTLIN)
+        self.assertIn("speakWithAndroidTts(request.copy(text = rest))", KOTLIN)
+        self.assertIn("setKhushiToken", INDEX)
