@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private val nativeSpeechRequest = 4103
     private val nativeSpeechPermissionRequest = 4104
     private var pendingNativeSpeechLanguage: String? = null
+    private val callPermissionRequest = 4105
+    private var pendingPhoneNumber: String? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeech: SpeechRequest? = null
@@ -228,6 +230,16 @@ class MainActivity : Activity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == callPermissionRequest) {
+            val number = pendingPhoneNumber
+            pendingPhoneNumber = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                if (number != null) launchCall(number)
+            } else if (::webView.isInitialized) {
+                webView.evaluateJavascript("window.onZoyaCallResult && window.onZoyaCallResult(false, ${JSONObject.quote("Call permission denied. Android Settings mein phone permission dein, ya dialer button use karein.")})", null)
+            }
+            return
+        }
         if (requestCode == nativeSpeechPermissionRequest) {
             val language = pendingNativeSpeechLanguage
             pendingNativeSpeechLanguage = null
@@ -385,6 +397,27 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun callPhone(number: String?) {
+            runOnUiThread {
+                val clean = number?.trim()?.filter { it.isDigit() || it == '+' }.orEmpty()
+                if (clean.replace("+", "").length < 3) {
+                    evalJs("window.onZoyaCallResult && window.onZoyaCallResult(false, ${JSONObject.quote("Sahi phone number nahi mila")})")
+                    return@runOnUiThread
+                }
+                if (checkSelfPermission(Manifest.permission.CALL_PHONE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                    pendingPhoneNumber = clean
+                    requestPermissions(
+                        arrayOf(Manifest.permission.CALL_PHONE),
+                        callPermissionRequest
+                    )
+                } else {
+                    launchCall(clean)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun startListening(language: String?) {
             runOnUiThread {
                 // The native recognizer path must request RECORD_AUDIO itself;
@@ -481,6 +514,19 @@ class MainActivity : Activity() {
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
             evalJs("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Voice input could not start')")
+        }
+    }
+
+    private fun launchCall(number: String) {
+        try {
+            val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number"))
+            startActivity(intent)
+            evalJs("window.onZoyaCallResult && window.onZoyaCallResult(true, ${JSONObject.quote("Calling $number…")})")
+        } catch (_: SecurityException) {
+            pendingPhoneNumber = number
+            requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), callPermissionRequest)
+        } catch (_: Exception) {
+            evalJs("window.onZoyaCallResult && window.onZoyaCallResult(false, ${JSONObject.quote("Call start nahi ho paya")})")
         }
     }
 

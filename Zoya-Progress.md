@@ -365,3 +365,47 @@ these updates automatically — the files in the repo are the record.
 6. Current/next: J2 WhatsApp + J3 direct calls next.
 7. User action: Pending — install APK on phone, test "YouTube par
    <song> chalao" and confirm playback actually starts.
+
+### Step J2 — WhatsApp message sending (parser + normalization + confirmation)
+1. Task: correctly identify contacts/message; do not stop after typing;
+   reliable permission-compliant sending with user confirmation.
+2. Changed: `index.html` (+asset): WhatsApp block now uses
+   `parseWhatsAppCommand` (supports "WhatsApp Rahul: msg", "Rahul ko
+   WhatsApp par bhejo: msg", "Rahul ko whatsapp karo msg"), resolves via
+   `findContact`/`extractPhoneNumber`, normalizes with
+   `normalizePhoneDigits` (00/international passthrough, 10-digit →
+   +91, leading-0 trunk handling), opens `wa.me/<intl>?text=<encoded>`
+   and tells user to confirm-tap Send inside WhatsApp. Short/invalid
+   numbers get a clear "save full +91 number" reply instead of a broken
+   link. Contact cards now use normalized wa.me numbers (WA button only
+   when a valid international-length number exists). Note: compliant
+   Android apps cannot silently send WhatsApp messages; prefill +
+   in-app Send tap is the supported path, implemented as confirmation.
+3. Commands: sync script, unit tests (Node pure-parser behaviour incl.
+   WhatsApp cases from J1), Kotlin compile (J3 step below).
+4. Results: WhatsApp parser cases pass in Node tests; static wiring
+   tests pass. Actual send inside WhatsApp: Pending device test.
+5. Errors/fixes: none in this step.
+6. Current/next: J3 direct calls (done in same commit, see below).
+7. User action: Pending — on phone, test "WhatsApp <contact>: <msg>"
+   and confirm message is prefilled; saved contacts need full numbers.
+
+### Step J3 — Direct phone calls (ACTION_CALL + CALL_PHONE runtime permission)
+1. Task: fix direct calling; resolve names to numbers; correct Android
+   permissions; not merely dial-pad.
+2. Changed: `MainActivity.kt` `callPhone()` bridge → `ACTION_CALL`
+   intent when CALL_PHONE granted, else runtime permission request
+   (code 4105, pending number) then launch on grant; denial launches
+   no call and reports via `onZoyaCallResult`; SecurityException race
+   re-requests permission. `AndroidManifest.xml` adds CALL_PHONE.
+   `index.html`: call block uses `parseCallCommand` (call X /
+   X ko call karo / X par call karo, direct numbers), native bridge in
+   APK with tel: fallback only on failure/web.
+3. Commands: sync script, unit tests, `gradle :app:compileDebugKotlin`.
+4. Results: 31/31 tests pass; Kotlin BUILD SUCCESSFUL. Actual outgoing
+   call behaviour: Pending device test (permission prompt + call start
+   cannot be verified without a phone; no device attached here).
+5. Errors/fixes: none in this step.
+6. Current/next: J4 Jarvis/Neelima modes + Neelima voice priority next.
+7. User action: Pending — on phone allow Call permission once, test a
+   contact call and a direct-number call; keep Emergency numbers manual.

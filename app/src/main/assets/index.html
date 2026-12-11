@@ -1306,40 +1306,66 @@
           };
         }
 
-        // Smart Calling (Contacts + Direct Number)
-        if (lower.startsWith('call ') || lower.includes(' ko call') || lower.includes('call lagao')) {
-          const target = raw
-            .replace(/^(call)\s+/i, '')
-            .replace(/\s+ko\s+call.*/i, '')
-            .replace(/call\s+lagao\s*/i, '')
-            .trim();
-          const matched = findContact(target);
-          const phone = matched ? matched.phone : target.replace(/[^0-9+]/g, '');
-          if (phone.length >= 3) {
+        // Smart Calling (Contacts + Direct Number). In the APK this uses
+        // the native ACTION_CALL bridge (CALL_PHONE permission requested at
+        // runtime); dialer tel: links remain as the web fallback.
+        const callTarget = parseCallCommand(raw);
+        if (callTarget !== null) {
+          const matched = findContact(callTarget);
+          const dialNumber = matched
+            ? String(matched.phone || '').replace(/[^\d+]/g, '')
+            : extractPhoneNumber(callTarget);
+          if (dialNumber && dialNumber.replace(/\D/g, '').length >= 3) {
+            const displayName = matched ? matched.name : callTarget;
+            if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.callPhone === 'function') {
+              window.onZoyaCallResult = (ok, message) => {
+                showToast(message || (ok ? `Calling ${displayName}…` : 'Call nahi ho paya.'));
+                if (!ok) {
+                  addMessage(`Call nahi ho paya. Neeche button se dialer khulega.`, false, 'Smart Calling', `tel:${dialNumber}`, `Call ${displayName}`);
+                }
+              };
+              try { window.ZoyaNativeVoice.callPhone(dialNumber); }
+              catch (e) { window.onZoyaCallResult(false, 'Call service start nahi ho payi.'); }
+              return {
+                handled: true,
+                reply: `${displayName} ko call laga rahi hoon… Permission maange to Allow karein.`,
+                badge: 'Smart Calling'
+              };
+            }
             return {
               handled: true,
-              reply: `${matched ? matched.name : phone} ko call karne ke liye neeche button dabayein.`,
+              reply: `${displayName} ko call karne ke liye neeche button dabayein. (Web mein direct call possible nahi hai.)`,
               badge: 'Smart Calling',
-              linkUrl: `tel:${phone}`,
-              linkLabel: `Call ${matched ? matched.name : phone}`
+              linkUrl: `tel:${dialNumber}`,
+              linkLabel: `Call ${displayName}`
             };
           }
-          return { handled: true, reply: `'${target}' Contacts mein nahi mila. Contacts tab mein number save karein ya seedha number bolein.`, badge: 'Smart Calling' };
+          return { handled: true, reply: `'${callTarget}' Contacts mein nahi mila. Contacts tab mein number save karein ya seedha number bolein.`, badge: 'Smart Calling' };
         }
 
-        // WhatsApp Smart Contact
-        if (lower.startsWith('whatsapp ')) {
-          const target = raw.replace(/^whatsapp\s+(to\s+)?/i, '').trim();
-          const matched = findContact(target);
-          const phone = (matched ? matched.phone : target).replace(/[^0-9]/g, '');
-          const waUrl = phone ? `https://wa.me/${phone}` : 'https://wa.me/';
-          return {
-            handled: true,
-            reply: `${matched ? matched.name : target} ke liye WhatsApp ready hai.`,
-            badge: 'WhatsApp',
-            linkUrl: waUrl,
-            linkLabel: 'Open WhatsApp'
-          };
+        // WhatsApp: contact + message parsed, number normalized to
+        // international format, message prefilled via wa.me?text=. Android
+        // does not allow compliant silent WhatsApp sending, so the user
+        // confirms with one tap on Send inside WhatsApp.
+        const waParsed = parseWhatsAppCommand(raw);
+        if (waParsed) {
+          const matched = findContact(waParsed.target);
+          const rawPhone = matched ? matched.phone : (extractPhoneNumber(waParsed.target) || waParsed.target);
+          const phone = normalizePhoneDigits(rawPhone);
+          const displayName = matched ? matched.name : waParsed.target;
+          if (phone.length >= 8) {
+            const waUrl = `https://wa.me/${phone}` + (waParsed.message ? `?text=${encodeURIComponent(waParsed.message)}` : '');
+            return {
+              handled: true,
+              reply: waParsed.message
+                ? `${displayName} ke WhatsApp mein message likh diya hai: "${waParsed.message}" — confirm karke Send dabayein.`
+                : `${displayName} ke saath WhatsApp chat khul rahi hai.`,
+              badge: 'WhatsApp',
+              linkUrl: waUrl,
+              linkLabel: waParsed.message ? 'Send on WhatsApp' : 'Open WhatsApp'
+            };
+          }
+          return { handled: true, reply: `'${waParsed.target}' ke liye sahi phone number nahi mila. Contacts mein pura number (+91...) save karein.`, badge: 'WhatsApp' };
         }
 
         // Internet Search (Wikipedia + Google)
@@ -1878,13 +1904,17 @@ Optionally append ONE tag at the end if needed:
             call.href = 'tel:' + digits;
             call.className = 'px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-semibold';
             call.textContent = 'Call';
-            const wa = document.createElement('a');
-            wa.href = 'https://wa.me/' + digits;
-            wa.target = '_blank';
-            wa.rel = 'noopener noreferrer';
-            wa.className = 'px-2.5 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300 text-xs font-semibold';
-            wa.textContent = 'WA';
-            actions.append(call, wa);
+            actions.appendChild(call);
+            const waDigits = normalizePhoneDigits(c.phone);
+            if (waDigits.length >= 8) {
+              const wa = document.createElement('a');
+              wa.href = 'https://wa.me/' + waDigits;
+              wa.target = '_blank';
+              wa.rel = 'noopener noreferrer';
+              wa.className = 'px-2.5 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300 text-xs font-semibold';
+              wa.textContent = 'WA';
+              actions.appendChild(wa);
+            }
           }
           const del = document.createElement('button');
           del.type = 'button';

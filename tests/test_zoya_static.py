@@ -230,6 +230,22 @@ console.log('pure-ok');
         self.assertIn("parseYoutubeCommand", INDEX)
 
 
+class TestJarvisWhatsAppAndCalls(unittest.TestCase):
+    def test_whatsapp_message_prefill_and_normalization(self):
+        self.assertIn("parseWhatsAppCommand(raw)", INDEX)
+        self.assertIn("?text=${encodeURIComponent(waParsed.message)}", INDEX)
+        self.assertIn("normalizePhoneDigits(rawPhone)", INDEX)
+        self.assertIn("confirm karke Send dabayein", INDEX)
+
+    def test_direct_call_bridge_and_permission(self):
+        self.assertIn("fun callPhone(", KOTLIN)
+        self.assertIn("Intent.ACTION_CALL", KOTLIN)
+        self.assertIn("callPermissionRequest", KOTLIN)
+        self.assertIn("android.permission.CALL_PHONE", MANIFEST)
+        self.assertIn("onZoyaCallResult", INDEX)
+        self.assertIn("window.ZoyaNativeVoice.callPhone(dialNumber)", INDEX)
+
+
 class TestMemoryAndAgentInvariants(unittest.TestCase):
     def test_storage_caps(self):
         self.assertIn("slice(-50)", INDEX)   # chat/memory caps
