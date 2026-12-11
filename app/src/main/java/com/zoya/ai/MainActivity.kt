@@ -66,10 +66,6 @@ class MainActivity : Activity() {
     private var pendingContactQuery: String? = null
     private var pendingContactRequestId: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val whatsAppTimeout = Runnable {
-        ZoyaAccessibilityService.cancelPendingSend()
-            ?.invoke(false, "WhatsApp mein Send button nahi mila. Message likha hua hai, Send khud dabayein.")
-    }
 
     private data class SpeechRequest(
         val text: String,
@@ -652,33 +648,14 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun agentStatus(): String = JSONObject()
-            .put("accessibility", ZoyaAccessibilityService.isEnabled(this@MainActivity))
             .put("contacts", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
             .put("call", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED)
             .put("khushiVoice", khushiVoice?.hasToken() == true)
             .toString()
 
         @JavascriptInterface
-        fun openAccessibilitySettings() {
-            runOnUiThread {
-                try {
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                } catch (_: Exception) {
-                    try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) { }
-                }
-            }
-        }
-
-        @JavascriptInterface
         fun sendWhatsApp(phone: String?, message: String?) {
             runOnUiThread { launchWhatsApp(phone.orEmpty(), message?.trim().orEmpty()) }
-        }
-
-        @JavascriptInterface
-        fun returnToZoya(delayMs: Int): Boolean {
-            val service = ZoyaAccessibilityService.instance ?: return false
-            service.bringZoyaToFrontAfter(delayMs.toLong())
-            return true
         }
 
         // ===== Natural voice (Khushi Warm Voice server) =====
@@ -764,15 +741,6 @@ class MainActivity : Activity() {
             "https://api.whatsapp.com/send?phone=$digits" +
                 if (message.isNotEmpty()) "&text=" + Uri.encode(message) else ""
         )
-        val auto = message.isNotEmpty() && ZoyaAccessibilityService.isEnabled(this)
-        if (auto) {
-            ZoyaAccessibilityService.armWhatsAppSend(20000L) { ok, text ->
-                mainHandler.removeCallbacks(whatsAppTimeout)
-                whatsAppResult(if (ok) "sent" else "failed", text)
-            }
-            mainHandler.removeCallbacks(whatsAppTimeout)
-            mainHandler.postDelayed(whatsAppTimeout, 20500L)
-        }
         var launched = false
         for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b", null)) {
             try {
@@ -784,19 +752,15 @@ class MainActivity : Activity() {
             } catch (_: Exception) { }
         }
         if (!launched) {
-            ZoyaAccessibilityService.cancelPendingSend()
-            mainHandler.removeCallbacks(whatsAppTimeout)
             whatsAppResult("failed", "WhatsApp install nahi hai ya khul nahi paya")
             return
         }
-        Log.i("ZoyaAction", "WhatsApp opened auto=$auto")
-        if (!auto) {
-            whatsAppResult(
-                "opened",
-                if (message.isEmpty()) "WhatsApp chat khul gayi"
-                else "Message likh diya hai, Send aapko dabana hoga. Accessibility ON karne par Zoya khud bhejegi."
-            )
-        }
+        Log.i("ZoyaAction", "WhatsApp opened with prefilled message")
+        whatsAppResult(
+            "opened",
+            if (message.isEmpty()) "WhatsApp chat khul gayi"
+            else "Message likh diya hai, bas Send dabao"
+        )
     }
 
     override fun onResume() {

@@ -7,6 +7,15 @@ pushed, built, and its tested APK uploaded to GitHub Releases
 download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
+## 1.5 (code 7): Installs without turning off Play Protect
+
+- Removed the Accessibility service (Play Protect blocks sideloaded apps
+  that declare one). WhatsApp now opens the chat with the message written;
+  the user taps Send.
+- Multi-step commands wait until the user comes back to Zoya (Back button)
+  before running the next step.
+- Device status: NOT YET TESTED on a physical phone.
+
 ## 1.4 (code 6): Phone agent + natural Khushi voice
 
 Completed:

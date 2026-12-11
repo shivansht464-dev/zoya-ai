@@ -599,15 +599,16 @@ console.log('agent-ok');
     def test_native_agent_wiring(self):
         self.assertIn("fun sendWhatsApp(", KOTLIN)
         self.assertIn("fun findContacts(", KOTLIN)
-        self.assertIn("fun returnToZoya(", KOTLIN)
         self.assertIn("android.permission.READ_CONTACTS", MANIFEST)
-        self.assertIn("android.permission.BIND_ACCESSIBILITY_SERVICE", MANIFEST)
         self.assertIn('android:launchMode="singleTask"', MANIFEST)
-        service = (ROOT / "app/src/main/java/com/zoya/ai/ZoyaAccessibilityService.kt").read_text(encoding="utf-8")
-        self.assertIn("armWhatsAppSend", service)
-        self.assertIn("bringZoyaToFront", service)
-        config = (ROOT / "app/src/main/res/xml/zoya_accessibility_service.xml").read_text(encoding="utf-8")
-        self.assertIn('android:packageNames="com.whatsapp,com.whatsapp.w4b"', config)
+        # No Accessibility service: Play Protect blocks sideloaded apps that
+        # declare one, and Zoya must install without turning Play Protect off.
+        self.assertNotIn("BIND_ACCESSIBILITY_SERVICE", MANIFEST)
+        self.assertNotIn("ZoyaAccessibilityService", KOTLIN)
+        self.assertFalse((ROOT / "app/src/main/java/com/zoya/ai/ZoyaAccessibilityService.kt").exists())
+        for perm in ("RECEIVE_SMS", "READ_SMS", "BIND_NOTIFICATION_LISTENER_SERVICE"):
+            self.assertNotIn(perm, MANIFEST)
+        self.assertIn("waitUntilBackInZoya", INDEX)
         self.assertIn("runPhoneAgent(multi || [text])", INDEX)
         self.assertIn("window.onZoyaWhatsAppResult", KOTLIN)
 
