@@ -205,6 +205,9 @@ assert.deepStrictEqual(parseWhatsAppCommand('Rahul ko WhatsApp par bhejo: kal mi
 assert.deepStrictEqual(parseWhatsAppCommand('Rahul ko whatsapp karo hello dost'), {target: 'Rahul', message: 'hello dost'});
 assert.deepStrictEqual(parseWhatsAppCommand('whatsapp Mom'), {target: 'Mom', message: ''});
 assert.strictEqual(parseWhatsAppCommand('hello'), null);
+assert.strictEqual(normalizeVoiceCommand('ओपन यूट्यूब'), 'open youtube');
+assert.strictEqual(normalizeVoiceCommand('यूट्यूब खोलो'), 'youtube kholo');
+assert.strictEqual(normalizeVoiceCommand('मम्मी को कॉल करो'), 'mummy ko call karo');
 assert.strictEqual(parseCallCommand('Mom ko call karo'), 'Mom');
 assert.strictEqual(parseCallCommand('call 9876543210'), '9876543210');
 assert.strictEqual(parseCallCommand('9876543210 par call karo'), '9876543210');
