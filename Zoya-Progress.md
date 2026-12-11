@@ -409,3 +409,32 @@ these updates automatically — the files in the repo are the record.
 6. Current/next: J4 Jarvis/Neelima modes + Neelima voice priority next.
 7. User action: Pending — on phone allow Call permission once, test a
    contact call and a direct-number call; keep Emergency numbers manual.
+
+### Step J4 — Jarvis/Neelima modes + Neelima voice priority
+1. Task: replace robotic voice with natural female (Neelima); preserve
+   Jarvis/Neelima two-mode architecture on one Master Agent.
+2. Changed: `index.html` (+asset): additive Assistant Mode setting
+   (`jarvis` = saved voice style, unchanged prompt behaviour;
+   `neelima` = effective feminine voice + warm expressive persona
+   suffix). Both modes use the same `handleCommand`/`callCloudAi`
+   pipeline (Master Agent layer formalized in Advanced Phase 2).
+   `getEffectiveVoiceStyle()` now drives native pitch/rate, web
+   pitch/rate and `pickVoice()` scoring. Speech normalization adds
+   dash/ellipsis pauses. Kotlin + JS voice scoring give Neelima-named
+   voices the strongest bonus (+80) when a device engine actually
+   provides one; otherwise locale/feminine-token scoring applies.
+   Explicitly NOT adopted: pitch-only "female" fakery beyond the
+   existing gentle 1.08/0.92 delivery. No Neelima voice is claimed to
+   exist on any specific phone — `ttsStatus()` Hindi voice names let
+   the user verify on-device.
+3. Commands: sync script, unit tests, `compileDebugKotlin`.
+4. Results: 33/33 tests pass; Kotlin BUILD SUCCESSFUL. Perceived
+   naturalness: Pending device listening test.
+5. Errors/fixes: one prompt-suffix edit initially failed on a literal
+   backslash-n mismatch; fixed with a smaller substring, tests pass.
+6. Current/next: Advanced ZOYA phases (Master Brain formalization,
+   memory v2/tasks/outcomes, agent/tool registries + UI, file
+   intelligence, architecture/security docs), then final build/CI.
+7. User action: Pending — on phone, select Neelima mode + Test Voice;
+   check diagnostic voice names for a Neelima/Hindi female voice and
+   judge naturalness; install Hindi voice data if missing.

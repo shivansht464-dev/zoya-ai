@@ -183,7 +183,7 @@ class MainActivity : Activity() {
             // instead of assuming a specific voice name exists.
             val feminineTokens = listOf(
                 "female", "fem", "woman", "girl", "hia", "salli", "jenny",
-                "aria", "priya", "heera", "kajal", "zira"
+                "aria", "priya", "heera", "kajal", "zira", "neelima"
             )
             val chosen = engine.voices.orEmpty().maxByOrNull { voice ->
                 var score = 0
@@ -193,6 +193,9 @@ class MainActivity : Activity() {
                 val name = voice.name.lowercase(Locale.ROOT)
                 if (request.voiceStyle == "feminine" &&
                     feminineTokens.any { name.contains(it) }) score += 40
+                // Neelima-named voices (some OEM Hindi engines) get the
+                // strongest preference when the device actually has one.
+                if (request.voiceStyle == "feminine" && name.contains("neelima")) score += 80
                 // Google's catalog commonly ends female Standard/Wavenet
                 // voices in -a/-c/-e (e.g. hi-in-standard-a); small bonus only.
                 if (request.voiceStyle == "feminine" &&

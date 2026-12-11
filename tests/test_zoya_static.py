@@ -246,6 +246,23 @@ class TestJarvisWhatsAppAndCalls(unittest.TestCase):
         self.assertIn("window.ZoyaNativeVoice.callPhone(dialNumber)", INDEX)
 
 
+class TestJarvisNeelimaModes(unittest.TestCase):
+    def test_two_modes_same_pipeline(self):
+        self.assertIn('id="setAssistantMode"', INDEX)
+        self.assertIn("assistantMode", INDEX)
+        self.assertIn("getEffectiveVoiceStyle", INDEX)
+        self.assertIn("getModePromptSuffix", INDEX)
+        # Both modes route through the same callCloudAi/handleCommand path:
+        self.assertIn("async function callCloudAi", INDEX)
+        self.assertIn("async function handleCommand", INDEX)
+
+    def test_neelima_voice_priority(self):
+        self.assertIn("neelima", INDEX.lower())
+        self.assertIn("neelima", KOTLIN.lower())
+        self.assertIn("score += 80", INDEX)
+        self.assertIn('score += 80', KOTLIN)
+
+
 class TestMemoryAndAgentInvariants(unittest.TestCase):
     def test_storage_caps(self):
         self.assertIn("slice(-50)", INDEX)   # chat/memory caps
