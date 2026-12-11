@@ -386,64 +386,64 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun openApp(appName: String?) {
+            val requested = appName?.trim().orEmpty()
+            if (requested.isBlank()) {
+                evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(false, 'App ka naam nahi mila')")
+                return
+            }
+            runOnUiThread {
+                try {
+                    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    val matches = packageManager.queryIntentActivities(launcher, 0)
+                    val normalized = requested.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+                    val match = matches.firstOrNull {
+                        it.loadLabel(packageManager).toString().lowercase(Locale.ROOT)
+                            .replace(Regex("[^a-z0-9]"), "") == normalized
+                    } ?: matches.firstOrNull {
+                        val label = it.loadLabel(packageManager).toString().lowercase(Locale.ROOT)
+                            .replace(Regex("[^a-z0-9]"), "")
+                        label.startsWith(normalized) || normalized.startsWith(label)
+                    }
+                    val launchIntent = match?.activityInfo?.let {
+                        packageManager.getLaunchIntentForPackage(it.packageName)
+                    }
+                    if (launchIntent == null) {
+                        evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(false, ${JSONObject.quote("$requested app installed nahi hai ya launch nahi ho sakta")})")
+                    } else {
+                        startActivity(launchIntent)
+                        evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(true, ${JSONObject.quote("$requested open ho gaya")})")
+                    }
+                } catch (_: Exception) {
+                    evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(false, ${JSONObject.quote("$requested open nahi ho paya")})")
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun playYoutube(query: String?) {
             val cleanQuery = query?.trim().orEmpty()
             if (cleanQuery.isBlank()) return
-            Thread(Runnable {
-                var videoId: String? = null
-                try {
-                    val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-                    val connection = URL("https://www.youtube.com/results?search_query=$encoded")
-                        .openConnection() as HttpURLConnection
-                    connection.connectTimeout = 8000
-                    connection.readTimeout = 8000
-                    connection.setRequestProperty(
-                        "User-Agent",
-                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
-                    )
-                    val html = connection.inputStream.bufferedReader().readText()
-                    connection.disconnect()
-                    videoId = Regex("\"videoId\":\"([A-Za-z0-9_-]{11})\"")
-                        .find(html)?.groupValues?.get(1)
+            runOnUiThread {
+                val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+                val searchUri = Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+                val youtubeIntent = Intent(Intent.ACTION_VIEW, searchUri).apply {
+                    setPackage("com.google.android.youtube")
+                }
+                val launched = try {
+                    startActivity(youtubeIntent)
+                    true
                 } catch (_: Exception) {
-                    videoId = null
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, searchUri))
+                        true
+                    } catch (_: Exception) { false }
                 }
-                val foundId = videoId
-                runOnUiThread {
-                    val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-                    val target = if (foundId != null) {
-                        "https://www.youtube.com/watch?v=$foundId"
-                    } else {
-                        "https://www.youtube.com/results?search_query=$encoded"
-                    }
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
-                    var launched = false
-                    if (foundId != null) {
-                        try {
-                            intent.setPackage("com.google.android.youtube")
-                            startActivity(intent)
-                            launched = true
-                        } catch (_: Exception) {
-                            launched = false
-                        }
-                    }
-                    if (!launched) {
-                        try {
-                            intent.setPackage(null)
-                            startActivity(intent)
-                            launched = true
-                        } catch (_: Exception) {
-                            launched = false
-                        }
-                    }
-                    val message = when {
-                        !launched -> "YouTube app/browser nahi khul paya"
-                        foundId != null -> "YouTube video open ho gaya"
-                        else -> "YouTube search khul gaya — video tap karke play karein"
-                    }
-                    evalJs("window.onZoyaYoutubeResult && window.onZoyaYoutubeResult($launched, ${JSONObject.quote(message)})")
-                }
-            }).start()
+                val message = if (launched)
+                    "YouTube par $cleanQuery ke results khul gaye. Gaana chalane ke liye sahi video par tap karein."
+                else "YouTube app/browser nahi khul paya."
+                evalJs("window.onZoyaYoutubeResult && window.onZoyaYoutubeResult($launched, ${JSONObject.quote(message)})")
+            }
         }
 
         @JavascriptInterface
