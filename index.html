@@ -345,6 +345,12 @@
       </div>
 
       <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
+        <h3 class="text-sm font-bold text-white">Calendar (Android)</h3>
+        <p class="text-[11px] text-slate-400">Pehli baar permission maangega. Voice/text: "calendar dikhao", "kal ke events", "calendar mein add karo: kal 10 baje meeting report".</p>
+        <button id="calendarListBtn" type="button" class="w-full py-2 rounded-xl bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">List Next 7 Days</button>
+      </div>
+
+      <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
         <h3 class="text-sm font-bold text-white">File Intelligence (text files)</h3>
         <p class="text-[11px] text-slate-400">Text files (.txt/.md/.json/.csv/code, max 200KB) aur PDF/DOCX/XLSX/ZIP (max 2MB, basic text extraction) select karein: size, lines, JSON/CSV jaanch aur preview dikhega. Scanned/complex documents Pending hain; images ke liye neeche Vision picker hai.</p>
         <input id="fileInput" type="file" accept=".txt,.md,.json,.csv,.pdf,.docx,.xlsx,.zip,.js,.kt,.java,.html,.xml,.log,text/plain,application/json,text/csv,application/pdf" class="w-full text-xs text-slate-300" />
@@ -1339,6 +1345,7 @@
         { name: 'memory.manage', permission: 'local storage only', confirmation: 'explicit save/delete commands' },
         { name: 'task.manage', permission: 'local storage only', confirmation: 'explicit add/done/delete commands' },
         { name: 'file.read-text', permission: 'user-picked file only', confirmation: 'user selects file; preview sent only on Send' },
+        { name: 'calendar.manage', permission: 'READ/WRITE_CALENDAR (runtime)', confirmation: 'Android permission prompt' },
         { name: 'llm.plan / llm.chat', permission: 'user provider API key', confirmation: 'key configured by user in Settings' }
       ];
 
@@ -1355,6 +1362,7 @@
         if (/^(?:agent|plan this|zoya agent)/i.test(s) || /\b(step by step plan|khud plan banao|agent mode mein)\b/i.test(s)) {
           return done('plan', ['orchestrator', 'planning', 'research'], ['llm.plan']);
         }
+        if (parseCalendarCommand(s) !== null) return done('calendar', ['orchestrator', 'automation'], ['calendar.manage']);
         if (/^(?:search|google|wiki|kya hai)\b/i.test(s)) return done('research', ['orchestrator', 'research'], ['web.search']);
         if (/\b(timer|battery|vibrate|samay|kitne baje)\b/i.test(s)) return done('device', ['orchestrator', 'automation'], ['device.local']);
         return done('chat', ['orchestrator'], ['llm.chat']);
@@ -1627,6 +1635,58 @@
         }
         return texts.join(String.fromCharCode(10));
       }
+      function parseCalendarCommand(rawText) {
+        const s = String(rawText || '').trim();
+        let m;
+        if ((m = s.match(/^calendar\s*(?:mein|me|par)\s*(?:event|meeting)?\s*(?:add karo|set karo|add|banao|daalo)\s*[:,-]?\s*(.+)$/i))) {
+          return { action: 'add', spec: m[1].trim() };
+        }
+        if ((m = s.match(/^(?:event|meeting|appointment)\s+(?:add|banao|set karo)\s*[:,-]?\s*(.+)$/i))) {
+          return { action: 'add', spec: m[1].trim() };
+        }
+        if ((m = s.match(/^(.+?)\s+(?:add karo|set karo)\s+calendar\s+(?:mein|me|par)$/i))) {
+          return { action: 'add', spec: m[1].trim() };
+        }
+        if (/^calendar\b.*\b(dikhao|list|batao)/i.test(s) || /^(mere|aaj ke|kal ke) events?\b/i.test(s) || /^calendar$/i.test(s)) {
+          let dayOffset = null;
+          if (/\bparso\b/i.test(s) || /day after tomorrow/i.test(s)) dayOffset = 2;
+          else if (/\bkal\b/i.test(s) || /tomorrow/i.test(s)) dayOffset = 1;
+          else if (/\baaj\b/i.test(s) || /today/i.test(s)) dayOffset = 0;
+          return { action: 'list', dayOffset };
+        }
+        return null;
+      }
+
+      function resolveCalendarDateTime(specText, nowMs) {
+        const text = String(specText || '');
+        let dayOffset = 0;
+        if (/\bparso\b/i.test(text) || /day after tomorrow/i.test(text)) dayOffset = 2;
+        else if (/\bkal\b/i.test(text) || /tomorrow/i.test(text)) dayOffset = 1;
+        let hour = 10;
+        let minute = 0;
+        const tm = text.match(/(\d{1,2})(?::(\d{2}))?\s*(baje|am|pm)\b/i) || text.match(/(\d{1,2}):(\d{2})\b/);
+        if (tm) {
+          hour = parseInt(tm[1], 10);
+          minute = tm[2] ? parseInt(tm[2], 10) : 0;
+          const suffix = String(tm[3] || '').toLowerCase();
+          if (suffix === 'pm' && hour < 12) hour += 12;
+          if (suffix === 'am' && hour === 12) hour = 0;
+        }
+        const d = new Date(nowMs);
+        d.setHours(0, 0, 0, 0);
+        d.setDate(d.getDate() + dayOffset);
+        d.setHours(hour, minute, 0, 0);
+        const beginMs = d.getTime();
+        let title = text;
+        if (tm) title = title.replace(tm[0], ' ');
+        title = title
+          .replace(/\b(day after tomorrow|parso|kal|aaj|tomorrow|today)\b/gi, ' ')
+          .replace(/\s+ko$/i, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!title) title = 'Event';
+        return { title, beginMs, endMs: beginMs + 3600000, dayOffset };
+      }
       // ===PURE-TESTABLE-END===
 
       function analyzeUrlSafety(urlStr) {
@@ -1739,6 +1799,68 @@
         return Number(result.toFixed(10));
       }
 
+      function showCalendarEvents(dayOffset) {
+        const NL = String.fromCharCode(10);
+        if (!(window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.listCalendarEvents === 'function')) {
+          const reply = 'Calendar sirf Android app (APK) mein available hai. Web mein calendar access supported nahi hai.';
+          addMessage(reply, false, 'Calendar');
+          rememberChat(false, reply);
+          speakText(reply);
+          return;
+        }
+        window.onZoyaCalendarResult = (ok, payload) => {
+          if (!ok) {
+            const reply = 'Calendar nahi khul paya: ' + (payload || '') + ' Permission check karein.';
+            addMessage(reply, false, 'Calendar Error');
+            rememberChat(false, reply);
+            speakText('Calendar nahi khul paya.');
+            setOrbState('IDLE');
+            return;
+          }
+          let events = [];
+          try { events = JSON.parse(payload); } catch (e) { events = []; }
+          let filtered = events;
+          if (dayOffset !== null && dayOffset !== undefined) {
+            const base = new Date();
+            base.setHours(0, 0, 0, 0);
+            base.setDate(base.getDate() + dayOffset);
+            filtered = events.filter(ev => ev.begin >= base.getTime() && ev.begin < base.getTime() + 86400000);
+          }
+          const reply = filtered.length
+            ? 'Calendar events:' + NL + filtered.slice(0, 10).map(ev => new Date(ev.begin).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' — ' + ev.title + (ev.location ? ' (' + ev.location + ')' : '')).join(NL)
+            : 'Is samay koi calendar event nahi mila.';
+          addMessage(reply, false, 'Calendar');
+          rememberChat(false, reply);
+          speakText(reply);
+          setOrbState('IDLE');
+        };
+        try { window.ZoyaNativeVoice.listCalendarEvents(7); }
+        catch (e) { showToast('Calendar service start nahi ho payi.'); }
+      }
+
+      function createCalendarEvent(spec) {
+        const resolved = resolveCalendarDateTime(spec, Date.now());
+        if (!(window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.addCalendarEvent === 'function')) {
+          const reply = 'Calendar event sirf Android app (APK) mein add hoga. Web mein calendar access supported nahi hai.';
+          addMessage(reply, false, 'Calendar');
+          rememberChat(false, reply);
+          speakText(reply);
+          return;
+        }
+        window.onZoyaCalendarResult = (ok, payload) => {
+          const whenText = new Date(resolved.beginMs).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+          const reply = ok
+            ? 'Event add ho gaya: ' + resolved.title + ' — ' + whenText
+            : 'Event add nahi ho paya: ' + (payload || '');
+          addMessage(reply, false, 'Calendar');
+          rememberChat(false, reply);
+          speakText(reply);
+          setOrbState('IDLE');
+        };
+        try { window.ZoyaNativeVoice.addCalendarEvent(resolved.title, resolved.beginMs, resolved.endMs); }
+        catch (e) { showToast('Calendar service start nahi ho payi.'); }
+      }
+
       async function tryLocalCommand(raw) {
         const lower = raw.toLowerCase().trim();
 
@@ -1848,6 +1970,14 @@
             };
           }
           return { handled: true, reply: `'${waParsed.target}' ke liye sahi phone number nahi mila. Contacts mein pura number (+91...) save karein.`, badge: 'WhatsApp' };
+        }
+
+        // Calendar (Android bridge; list/add with runtime permissions)
+        const calCmd = parseCalendarCommand(raw);
+        if (calCmd) {
+          if (calCmd.action === 'list') showCalendarEvents(calCmd.dayOffset);
+          else createCalendarEvent(calCmd.spec);
+          return { handled: true, skipAdd: true };
         }
 
         // Internet Search (Wikipedia + Google)
@@ -2954,6 +3084,10 @@ Optionally append ONE tag at the end if needed:
         const el = document.getElementById('imageResult');
         if (el) el.textContent = 'Image bhej di gayi. Nayi image ke liye phir select karein.';
         setOrbState('IDLE');
+      });
+      document.getElementById('calendarListBtn').addEventListener('click', () => {
+        switchTab('hud');
+        showCalendarEvents(null);
       });
       document.getElementById('addTaskBtn').addEventListener('click', () => {
         const field = document.getElementById('taskInput');

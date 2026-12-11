@@ -286,6 +286,21 @@ async function runBinaryTests() {
   assert.strictEqual(await extractPdfText(toBuf(pdfComp)), 'Compressed PDF');
 }
 runBinaryTests().then(() => console.log('pure-ok')).catch(e => { console.error(e); process.exit(1); });
+const nowFixed = new Date(2026, 11, 11, 9, 0, 0).getTime();
+const r1 = resolveCalendarDateTime('kal 10 baje report meeting', nowFixed);
+assert.strictEqual(r1.title, 'report meeting');
+assert.strictEqual(new Date(r1.beginMs).getDate(), 12);
+assert.strictEqual(new Date(r1.beginMs).getHours(), 10);
+const r2 = resolveCalendarDateTime('aaj 5 PM gym', nowFixed);
+assert.strictEqual(new Date(r2.beginMs).getHours(), 17);
+assert.strictEqual(new Date(r2.beginMs).getDate(), 11);
+const r3 = resolveCalendarDateTime('parso 9:30 baje doctor', nowFixed);
+assert.strictEqual(new Date(r3.beginMs).getDate(), 13);
+assert.strictEqual(new Date(r3.beginMs).getMinutes(), 30);
+assert.deepStrictEqual(parseCalendarCommand('calendar dikhao'), {action: 'list', dayOffset: null});
+assert.strictEqual(parseCalendarCommand('kal ke events').dayOffset, 1);
+assert.strictEqual(parseCalendarCommand('calendar mein add karo: kal 10 baje meeting').action, 'add');
+assert.strictEqual(parseCalendarCommand('hello'), null);
 """
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
             f.write(script)
@@ -408,6 +423,17 @@ class TestVisionB2(unittest.TestCase):
         self.assertIn("inlineData", INDEX)
         self.assertIn("image_url", INDEX)
         self.assertIn("pendingImage", INDEX)
+
+
+class TestCalendarB4(unittest.TestCase):
+    def test_calendar_bridge_and_permissions(self):
+        self.assertIn("fun listCalendarEvents(", KOTLIN)
+        self.assertIn("fun addCalendarEvent(", KOTLIN)
+        self.assertIn("CalendarContract.Instances", KOTLIN)
+        self.assertIn("android.permission.READ_CALENDAR", MANIFEST)
+        self.assertIn("android.permission.WRITE_CALENDAR", MANIFEST)
+        self.assertIn('id="calendarListBtn"', INDEX)
+        self.assertIn("onZoyaCalendarResult", INDEX)
 
 
 class TestMemoryAndAgentInvariants(unittest.TestCase):

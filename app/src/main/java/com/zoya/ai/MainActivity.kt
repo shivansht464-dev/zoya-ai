@@ -13,7 +13,9 @@ import android.speech.tts.UtteranceProgressListener
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 import org.json.JSONObject
+import android.content.ContentValues
 import android.content.pm.PackageManager
+import android.provider.CalendarContract
 import android.os.Bundle
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -36,6 +38,12 @@ class MainActivity : Activity() {
     private var pendingNativeSpeechLanguage: String? = null
     private val callPermissionRequest = 4105
     private var pendingPhoneNumber: String? = null
+    private val calendarPermissionRequest = 4106
+    private var pendingCalendarAction: String? = null
+    private var pendingCalendarDays = 7
+    private var pendingCalendarTitle: String? = null
+    private var pendingCalendarBegin = 0L
+    private var pendingCalendarEnd = 0L
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeech: SpeechRequest? = null
@@ -233,6 +241,27 @@ class MainActivity : Activity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == calendarPermissionRequest) {
+            val action = pendingCalendarAction
+            pendingCalendarAction = null
+            val readOk = checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+            val writeOk = checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+            when (action) {
+                "list" -> if (readOk) launchListEvents(pendingCalendarDays)
+                    else calendarCallback(false, "Calendar permission denied")
+                "add" -> {
+                    val title = pendingCalendarTitle
+                    if (readOk && writeOk && title != null) {
+                        launchAddEvent(title, pendingCalendarBegin, pendingCalendarEnd)
+                    } else {
+                        calendarCallback(false, "Calendar permission denied")
+                    }
+                    pendingCalendarTitle = null
+                }
+                else -> calendarCallback(false, "Calendar permission result unknown")
+            }
+            return
+        }
         if (requestCode == callPermissionRequest) {
             val number = pendingPhoneNumber
             pendingPhoneNumber = null
@@ -421,6 +450,48 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun listCalendarEvents(daysAhead: Int) {
+            runOnUiThread {
+                if (checkSelfPermission(Manifest.permission.READ_CALENDAR)
+                    != PackageManager.PERMISSION_GRANTED) {
+                    pendingCalendarAction = "list"
+                    pendingCalendarDays = daysAhead.coerceIn(1, 31)
+                    requestPermissions(
+                        arrayOf(Manifest.permission.READ_CALENDAR),
+                        calendarPermissionRequest
+                    )
+                } else {
+                    launchListEvents(daysAhead.coerceIn(1, 31))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun addCalendarEvent(title: String?, beginMs: Long, endMs: Long) {
+            runOnUiThread {
+                val cleanTitle = title?.trim().orEmpty()
+                if (cleanTitle.isBlank() || beginMs <= 0) {
+                    evalJs("window.onZoyaCalendarResult && window.onZoyaCalendarResult(false, ${JSONObject.quote("Event title/time sahi nahi hai")})")
+                    return@runOnUiThread
+                }
+                val canWrite = checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+                val canRead = checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+                if (!canWrite || !canRead) {
+                    pendingCalendarAction = "add"
+                    pendingCalendarTitle = cleanTitle
+                    pendingCalendarBegin = beginMs
+                    pendingCalendarEnd = if (endMs > beginMs) endMs else beginMs + 3600000L
+                    requestPermissions(
+                        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
+                        calendarPermissionRequest
+                    )
+                } else {
+                    launchAddEvent(cleanTitle, beginMs, if (endMs > beginMs) endMs else beginMs + 3600000L)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun startListening(language: String?) {
             runOnUiThread {
                 // The native recognizer path must request RECORD_AUDIO itself;
@@ -517,6 +588,78 @@ class MainActivity : Activity() {
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
             evalJs("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Voice input could not start')")
+        }
+    }
+
+    private fun calendarCallback(ok: Boolean, payload: String) {
+        evalJs("window.onZoyaCalendarResult && window.onZoyaCalendarResult($ok, ${JSONObject.quote(payload)})")
+    }
+
+    private fun launchListEvents(daysAhead: Int) {
+        try {
+            val now = System.currentTimeMillis()
+            val until = now + daysAhead.toLong() * 86400000L
+            val uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
+                .appendPath(now.toString())
+                .appendPath(until.toString())
+                .build()
+            val projection = arrayOf("title", "begin", "end", "eventLocation")
+            val events = JSONArray()
+            contentResolver.query(uri, projection, null, null, "begin ASC")?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    events.put(
+                        JSONObject()
+                            .put("title", cursor.getString(0) ?: "")
+                            .put("begin", cursor.getLong(1))
+                            .put("end", cursor.getLong(2))
+                            .put("location", cursor.getString(3) ?: "")
+                    )
+                }
+            }
+            calendarCallback(true, events.toString())
+        } catch (_: SecurityException) {
+            pendingCalendarAction = "list"
+            pendingCalendarDays = daysAhead
+            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), calendarPermissionRequest)
+        } catch (_: Exception) {
+            calendarCallback(false, "Calendar events nahi mil paye")
+        }
+    }
+
+    private fun launchAddEvent(title: String, beginMs: Long, endMs: Long) {
+        try {
+            var calendarId = -1L
+            contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf(CalendarContract.Calendars._ID),
+                null, null, null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) calendarId = cursor.getLong(0)
+            }
+            if (calendarId < 0) {
+                calendarCallback(false, "Device par koi calendar account nahi mila")
+                return
+            }
+            val values = ContentValues().apply {
+                put(CalendarContract.Events.TITLE, title)
+                put(CalendarContract.Events.DTSTART, beginMs)
+                put(CalendarContract.Events.DTEND, endMs)
+                put(CalendarContract.Events.CALENDAR_ID, calendarId)
+                put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().id)
+            }
+            val inserted = contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+            calendarCallback(inserted != null, if (inserted != null) "added" else "Event add nahi ho paya")
+        } catch (_: SecurityException) {
+            pendingCalendarAction = "add"
+            pendingCalendarTitle = title
+            pendingCalendarBegin = beginMs
+            pendingCalendarEnd = endMs
+            requestPermissions(
+                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
+                calendarPermissionRequest
+            )
+        } catch (_: Exception) {
+            calendarCallback(false, "Event add nahi ho paya")
         }
     }
 

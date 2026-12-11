@@ -595,3 +595,27 @@ these updates automatically — the files in the repo are the record.
 6. Current/next: B4 calendar bridge next.
 7. User action: Pending — on phone open a real .docx/.xlsx/.pdf/.zip
    from the file picker and confirm preview text matches the document.
+
+### Step B4 — Android Calendar bridge + Hindi date commands
+1. Task: calendar/personal-assistant capability with correct Android
+   runtime permissions (Phase 9/10 remaining feasible item).
+2. Changed: Kotlin `listCalendarEvents` (Instances query, 7-day window)
+   and `addCalendarEvent` (first calendar insert) bridges with
+   READ/WRITE_CALENDAR runtime requests (4106, pending actions,
+   SecurityException re-request), results via `onZoyaCalendarResult`;
+   manifest READ/WRITE_CALENDAR; JS pure `parseCalendarCommand` +
+   `resolveCalendarDateTime` (aaj/kal/parso, baje/AM/PM/HH:MM),
+   `showCalendarEvents`/`createCalendarEvent`, command integration,
+   Settings Calendar card + List button; classify/tool registries
+   gained calendar intent/tool.
+3. Commands: sync script, unit tests (Node date-parse behaviour:
+   kal+10 baje, aaj 5 PM, parso 9:30), `compileDebugKotlin`.
+4. Results: 43/43 tests pass; Kotlin BUILD SUCCESSFUL. Actual calendar
+   read/write on a phone: Pending device verification (permission
+   prompts and account calendars vary by OEM).
+5. Errors/fixes: "add karo" phrasing initially left in event titles;
+   regex alternative order fixed before final test run.
+6. Current/next: B5 coding sandbox (iframe) + notifications bridge +
+   duplicate-call guard next.
+7. User action: Pending — on phone grant calendar permissions and test
+   "calendar dikhao" / "calendar mein add karo: kal 10 baje ...".
