@@ -114,8 +114,10 @@ Model-generated action tags never execute SOS/timers/calls directly;
   voice naturalness/latency values, SpeechRecognizer behaviour.
 - **Credentials:** live Gemini/OpenAI verification (user's own key);
   Gemini Search grounding requires a paid tier for 3.5 Flash-Lite.
-- **Native modules not yet built:** binary file parsers (PDF/DOCX/XLSX/
-  ZIP), OCR/image understanding, calendar integration, sandboxed
-  coding execution, streaming LLM responses, light theme, khushi/other
-  external TTS service comparison (no endpoint/pricing available here).
+- **Not yet built:** advanced document parsing (scanned/encrypted/
+  complex PDF/DOCX/XLSX), dedicated OCR (LLM vision via picker exists),
+  full-project coding workspace, encrypted-at-rest activation (needs a
+  PIN/passphrase key-recovery UX decision), light theme, khushi/other
+  external TTS service comparison (no endpoint/pricing available here),
+  smart-home integrations (no hub/protocol available).
 - **Backend:** secure key proxy + encrypted sync if ever distributed.

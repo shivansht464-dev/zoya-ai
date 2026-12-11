@@ -645,3 +645,22 @@ these updates automatically — the files in the repo are the record.
 7. User action: Pending — on phone: run a JS snippet in sandbox
    (expect Result + logs), tap Test Notification (allow permission),
    test two rapid call commands (second should be guarded).
+
+### Step B6 — Final build + CI verification (continuation)
+1. Task: full tests, local APK build + content verification, push,
+   GitHub Actions verification, APK link in Status/final report.
+2. Changed: `ARCHITECTURE.md` pending list updated (streaming/vision/
+   basic binary/calendar/sandbox now implemented; advanced parsers,
+   full coding workspace, encryption-at-rest activation, light theme,
+   smart-home, Khushi comparison remain Pending with reasons);
+   this Progress/Status record. App code unchanged in this commit.
+3. Commands: sync `--check`, unit tests, `gradle assembleDebug`
+   (Gradle 8.9/JDK 17/SDK 35), APK asset grep inspection.
+4. Results: sync OK; 45/45 tests pass; BUILD SUCCESSFUL in 2m11s;
+   `app-debug.apk` 1.3M with new features present (22 grep hits).
+   CI verification appended after the Actions run for this commit.
+5. Errors/fixes: none in this step.
+6. Current/next: push + watch CI, append result, final report, stop.
+7. User action: Pending — phone checklist in final report (voice,
+   YouTube, WhatsApp, call, calendar, notifications, sandbox, vision,
+   files, Gemini streaming with own key).

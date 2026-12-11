@@ -1,29 +1,30 @@
 # Zoya AI — Latest Status (concise)
 
 - Branch: `zoya-agent-improvements` only. `main` untouched, PR not merged.
-- HEAD: JARVIS J0-J4 (`7335130`..`0479e0e`) → Advanced A1-A4
-  (`23aefeb`, `8f26563`, `0e1e802`, `be46dc1`) + this final docs commit.
-- Done (code + automated tests): single-source assets; Gemini fallback;
-  Assistant-style voice screen; YouTube Hindi/Hinglish playback bridge;
-  WhatsApp contact+message parsing with wa.me prefill confirmation;
-  direct ACTION_CALL phone bridge with CALL_PHONE permission; Jarvis/
-  Neelima modes on one Master pipeline; Master Agent classify/plan +
-  agent/tool registries (Settings UI); categorized memory + search;
-  tasks system; outcome audit/learning loop; multi-result Wikipedia
-  research; text-file intelligence (binary formats clearly Pending).
-- Last verified: **40/40 unit tests pass** (incl. Node-executed pure
-  parsers/classifiers); local `assembleDebug` BUILD SUCCESSFUL;
-  **GitHub Actions run 48741658260 (#47) = success**.
-- APK (run 47): https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-47.apk
-- Pending (needs phone/key/user info — NOT claimed working):
-  1. On-phone: voice quality/naturalness (Neelima availability per
-     engine), live transcript/waveform, latency values in ms.
-  2. On-phone: YouTube video actually starts playing; WhatsApp message
-     prefilled and Send tap works; direct call connects after permission.
-  3. Gemini live call with user's own key (share only error text).
-  4. Khushi/external TTS comparison (no endpoint/pricing in repo);
-     no service switch without measured quality/latency/reliability.
-  5. Binary file parsers (PDF/DOCX/XLSX/ZIP/images), sandboxed coding
-     agent, calendar integration, encrypted-at-rest storage, backend
-     key proxy — documented in ARCHITECTURE.md, not faked.
+- HEAD: JARVIS J0-J4 + Advanced A1-A4 + Continuation B1-B6 (see
+  Zoya-Progress.md for step log and commit SHAs).
+- Implemented+tested (automated): single-source assets; Gemini model
+  fallback + streaming (Gemini SSE/OpenAI stream, non-stream fallback);
+  Assistant voice screen; YouTube playback bridge (Hindi/Hinglish);
+  WhatsApp prefill-send confirmation; direct ACTION_CALL calls;
+  Jarvis/Neelima modes; Master classify/plan + agent/tool registries;
+  categorized memory + search; tasks; outcome learning loop; Wikipedia
+  multi-result research; text + ZIP/DOCX/XLSX/PDF-basic file parsers;
+  Gemini/OpenAI vision; Android Calendar list/add; JS coding sandbox;
+  notifications; duplicate-call guard.
+- Last verified: 45/45 unit tests pass; local assembleDebug successful;
+  previous CI runs #47/#48 success. This commit's CI run/recorded APK
+  link is appended in Zoya-Progress.md Step B6 after verification.
+- Pending (needs phone/key/info — NOT claimed working):
+  1. On-device: voice naturalness + Neelima availability, live transcript/
+     waveform, latency ms, YouTube playback start, WhatsApp send tap,
+     direct call connect, calendar read/write, notification delivery,
+     sandbox output, vision answers, real-file parsing.
+  2. Gemini/OpenAI live streaming + vision with user's own key
+     (share only error text, never keys).
+  3. Khushi/external TTS comparison (no endpoint/pricing in repo).
+  4. Not built: scanned/complex/encrypted document parsers + dedicated
+     OCR, full-project coding workspace, encrypted-at-rest activation
+     (key-recovery UX decision needed), light theme, smart-home,
+     backend key proxy/encrypted sync.
 - Note: files kept in-repo for review; no automatic delivery claimed.
