@@ -428,7 +428,7 @@ call connecting after tap+permission, WhatsApp/SMS send taps.
   Only Emergency Helpline 112 remains preset; personal contacts must
   be added by the user with real numbers. Existing stored contacts
   on user devices are unaffected.
-- YouTube: benignphrasing parse + watch-intent playback attempt from
+- YouTube: phrasing parse + watch-intent playback attempt from
   the previous fix remain; added a 12s JS watchdog — if the native
   callback never answers, the failure is logged
   (`[ZoyaAction] ... callback timeout`), recorded as a failed
@@ -444,3 +444,21 @@ call connecting after tap+permission, WhatsApp/SMS send taps.
   signer 4aa44847...65c2 unchanged, debug cert unchanged.
   CI evidence appended after push. Physical-phone tests (voice
   recognition, playback start, call connect, sends) remain Pending.
+
+### Single-Zoya fix — CI verification (appended)
+
+- Push commit `94696ae` → GitHub Actions **run 73 (48808011094) =
+  SUCCESS** https://github.com/shivansht464-dev/zoya-ai/actions/runs/48808011094
+- CI signer fingerprint `4aa44847...65c2` == local/permanent key.
+- Published asset downloaded + re-verified:
+  `Zoya-AI-1.3-5-run73.apk` (1,033,135 bytes, SHA-256
+  `648e65763835b52382ed06593e9fa7fbed24319ef0f055b8336372763a9d5ab7`
+  == release digest; ZIP OK; v2 valid; packaged index.html contains
+  zero jarvis/neelima strings).
+  Direct URL: https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-5-run73.apk
+- Local debug APK built at `app/build/outputs/apk/debug/app-debug.apk`
+  (device-local path; distributable copy is the signed release above).
+- Still requires phone testing: voice recognition accuracy, YouTube
+  playback start, call connect (after adding a real Mom/Mummy number),
+  WhatsApp/SMS sends. This docs commit triggers an identical-code CI
+  run — newest run-numbered asset is in zoya-latest.

@@ -837,3 +837,11 @@ these updates automatically — the files in the repo are the record.
 6. Current/next: commit+push, CI verify, download asset, final report.
 7. User action: Pending phone tests (voice, playback, call, sends);
    add real Mom/Mummy contact number before call testing.
+
+### Step D1 (appended) — CI run 73 success + asset verified
+- Run 73 (48808011094, 94696ae) SUCCESS; CI fingerprint 4aa44847...65c2.
+- Downloaded Zoya-AI-1.3-5-run73.apk: digest 648e6576...ab7 matches
+  release, ZIP OK, packaged index has 0 jarvis/neelima hits.
+- URL: https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-5-run73.apk
+- Local debug APK: app/build/outputs/apk/debug/app-debug.apk (built).
+- Phone tests still Pending (voice/playback/call/sends).
