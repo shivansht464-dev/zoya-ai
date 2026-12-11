@@ -507,3 +507,24 @@ these updates automatically — the files in the repo are the record.
 6. Current/next: A4 final — full tests, APK build, push, CI, final
    deliverables report (audit/features/pending/security/install).
 7. User action: Pending — device tests incl. file picker on phone.
+
+### Step A4 — Final tests + APK build + push/CI (Phases 10/11)
+1. Task: full test run, local APK build + content inspection, push to
+   zoya-agent-improvements, verify GitHub Actions, record APK link.
+   No main/PR merge.
+2. Changed: this Progress/Status record only (app code unchanged in
+   this commit). Local build ran Gradle `syncWebAssets` (assets
+   unchanged in git).
+3. Commands: sync `--check`, `python3 -m unittest discover -s tests`,
+   `gradle --no-daemon assembleDebug` (Gradle 8.9/JDK 17/SDK 35),
+   `unzip` inspection of APK assets.
+4. Results: sync OK; 40/40 tests pass; BUILD SUCCESSFUL in 2m;
+   `app-debug.apk` 1.3M; packaged `assets/index.html` contains voice
+   screen, YouTube/call bridges, modes, registries, file intelligence
+   and task parsers (20 grep hits). CI verification appended after the
+   Actions run for this commit completes (run + APK link recorded).
+5. Errors/fixes: none in this step.
+6. Current/next: push, watch CI, append CI result, final report, stop.
+7. User action: Pending — install APK on real phone and run device
+   checklist in final report (voice, YouTube playback, WhatsApp send,
+   direct call, Gemini with own key, file picker). Keys never shared.
