@@ -30,6 +30,18 @@ android {
     }
 }
 
+// Single source of truth: the web app lives at the repository root.
+// Copy root web files into the Android assets before every build so the
+// packaged APK can never silently contain a stale copy. Edit root files
+// only, then run: python3 scripts/sync-android-assets.py
+tasks.register('syncWebAssets', Copy) {
+    from(rootProject.file('index.html'), rootProject.file('sw.js'),
+         rootProject.file('manifest.json'), rootProject.file('icon.svg'))
+    into(layout.projectDirectory.dir('src/main/assets'))
+    outputs.upToDateWhen { false }
+}
+tasks.named('preBuild') { dependsOn('syncWebAssets') }
+
 dependencies {
     implementation 'androidx.webkit:webkit:1.12.1'
 }

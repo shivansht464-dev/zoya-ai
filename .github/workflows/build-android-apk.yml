@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v4
       - name: Validate web and Android JavaScript
         run: |
-          cmp index.html app/src/main/assets/index.html
+          python3 scripts/sync-android-assets.py --check
           python3 - <<'PY'
           import pathlib, re
           source = pathlib.Path("index.html").read_text(encoding="utf-8")
@@ -30,6 +30,8 @@ jobs:
           print(f"Extracted {len(inline)} inline JavaScript block(s)")
           PY
           for script in /tmp/zoya-inline-*.js; do node --check "$script"; done
+      - name: Run automated tests
+        run: python3 -m unittest discover -s tests -v
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

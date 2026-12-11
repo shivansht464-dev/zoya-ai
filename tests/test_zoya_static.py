@@ -1,0 +1,98 @@
+"""Static/regression tests for Zoya (no device, no network, no secrets).
+
+These verify invariants in the shipped sources: asset sync, JS syntax,
+no hardcoded key-shaped secrets, and the Android manifest/bridge wiring.
+They do NOT prove on-device voice or a live Gemini call works.
+"""
+import pathlib
+import re
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+INDEX = (ROOT / "index.html").read_text(encoding="utf-8")
+ASSET_INDEX = (ROOT / "app/src/main/assets/index.html").read_text(encoding="utf-8")
+KOTLIN = (ROOT / "app/src/main/java/com/zoya/ai/MainActivity.kt").read_text(encoding="utf-8")
+MANIFEST = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+WORKFLOW = (ROOT / ".github/workflows/build-android-apk.yml").read_text(encoding="utf-8")
+
+
+def inline_scripts(html):
+    return [s for s in re.findall(r"<script\b[^>]*>(.*?)</script\s*>", html, flags=re.I | re.S) if s.strip()]
+
+
+class TestAssetSync(unittest.TestCase):
+    def test_root_and_android_index_identical(self):
+        self.assertEqual(INDEX, ASSET_INDEX)
+
+    def test_all_web_files_in_sync(self):
+        for name in ["index.html", "sw.js", "manifest.json", "icon.svg"]:
+            self.assertEqual((ROOT / name).read_bytes(),
+                             (ROOT / "app/src/main/assets" / name).read_bytes(), name)
+
+    def test_js_syntax(self):
+        for i, script in enumerate(inline_scripts(INDEX)):
+            with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+                f.write(script)
+                path = f.name
+            result = subprocess.run(["node", "--check", path], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, f"inline script {i}: {result.stderr}")
+
+
+class TestSecrets(unittest.TestCase):
+    def test_no_hardcoded_key_shaped_secrets(self):
+        for path in ROOT.rglob("*"):
+            if ".git" in path.parts or "tests" in path.parts or not path.is_file():
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            self.assertIsNone(re.search(r"AIza[0-9A-Za-z_-]{20,}", text), str(path))
+            self.assertIsNone(re.search(r"sk-[A-Za-z0-9]{20,}", text), str(path))
+
+
+class TestAndroidWiring(unittest.TestCase):
+    def test_manifest_permissions_and_tts_visibility(self):
+        self.assertIn("android.permission.INTERNET", MANIFEST)
+        self.assertIn("android.permission.RECORD_AUDIO", MANIFEST)
+        self.assertIn("android.intent.action.TTS_SERVICE", MANIFEST)
+
+    def test_native_voice_bridge_surface(self):
+        for name in ["fun speak(", "fun stopSpeaking(", "fun startListening("]:
+            self.assertIn(name, KOTLIN)
+        self.assertIn("ZoyaNativeVoice", INDEX)
+        self.assertIn("TextToSpeech", KOTLIN)
+        self.assertIn("RecognizerIntent.ACTION_RECOGNIZE_SPEECH", KOTLIN)
+
+    def test_js_voice_paths_present(self):
+        self.assertIn("hasNativeTts", INDEX)
+        self.assertIn("webkitSpeechRecognition", INDEX)
+        self.assertIn("testVoiceBtn", INDEX)
+
+    def test_build_config(self):
+        app_gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+        self.assertIn("syncWebAssets", app_gradle)
+        self.assertIn("minSdk 24", app_gradle)
+        self.assertIn("targetSdk 35", app_gradle)
+
+    def test_ci_gates(self):
+        self.assertIn("sync-android-assets.py --check", WORKFLOW)
+        self.assertIn("unittest discover", WORKFLOW)
+        self.assertIn("assembleDebug", WORKFLOW)
+
+
+class TestMemoryAndAgentInvariants(unittest.TestCase):
+    def test_storage_caps(self):
+        self.assertIn("slice(-50)", INDEX)   # chat/memory caps
+        self.assertIn("slice(-40)", INDEX)   # feedback cap
+
+    def test_agent_allowlist_and_safety(self):
+        self.assertIn("Agent execute", INDEX)
+        # Model-generated SOS/TIMER tags must never auto-execute.
+        self.assertIn("AI-generated SOS tags are never executed automatically", INDEX)
+
+
+if __name__ == "__main__":
+    unittest.main()

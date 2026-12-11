@@ -23,8 +23,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
+
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Keep navigations fresh so users receive the latest app shell after deploys.
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
       try {
@@ -38,6 +41,7 @@ self.addEventListener('fetch', (event) => {
     })());
     return;
   }
+
   event.respondWith((async () => {
     const cached = await caches.match(request);
     if (cached) return cached;
