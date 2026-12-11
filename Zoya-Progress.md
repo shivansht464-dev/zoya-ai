@@ -736,3 +736,13 @@ these updates automatically — the files in the repo are the record.
    with direct URL (device-untested label retained).
 7. User action: after publish, uninstall old debug-signed Zoya ONCE,
    install vc4 signed release, test on phone.
+
+### Step B7 (appended) — CI re-verification success
+- Push of 14f7e83 triggered run 53 (48756367023) = **success** (all
+  steps incl. signed release + apksigner verify + publish).
+- CI log fingerprint 4aa44847...65c2 == local permanent keystore.
+  Run 51 attempt 2 also success (post-429 rerun) with signed asset.
+- Downloaded Zoya-AI-1.3-4-run53.apk: SHA-256 matches release digest
+  4b61a2c5...9983, ZIP OK, v2 signature valid, same signer, vc4/vn1.3.
+- Direct URL: https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-4-run53.apk
+- Device install/playback remains user-test Pending (untested label).

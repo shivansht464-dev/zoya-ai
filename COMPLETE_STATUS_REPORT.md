@@ -260,3 +260,25 @@ this report; the only new file is this report itself.
   asset name/URL and CI signer fingerprint are appended in the final
   docs commit after verification. Device installation remains
   user-test pending (labelled untested on phone until then).
+
+### Build #52 fix — CI verification (appended after push)
+
+- Fix commit `14f7e83` pushed to `zoya-agent-improvements`.
+- **GitHub Actions run 53 (`48756367023`, HEAD `14f7e83`) = SUCCESS**
+  https://github.com/shivansht464-dev/zoya-ai/actions/runs/48756367023
+  (validate+sync check, 47 tests, decode keystore, debug preserved,
+  signed release build, apksigner verify, artifact, publish — all pass).
+- CI log signer fingerprint (Verify step):
+  `4aa4484771ec35d618f9dda2a0504ac8066e36f647e7de863a94a7620ab965c2`
+  — identical to local release build and permanent keystore.
+- Note: run 51 also has a successful attempt 2 (failed-jobs rerun after
+  the Maven 429), which published `Zoya-AI-1.3-4-run51.apk`; run 53 is newer.
+- Published asset (run 53): `Zoya-AI-1.3-4-run53.apk` (1,028,747 bytes,
+  SHA-256 `4b61a2c56ae4dd6e1f5c9bce7d1a1cc53b53a24885d969d7dfcbc35f3e4e9983`
+  — downloaded copy matches release digest exactly; ZIP test OK;
+  apksigner v2 true, same signer fingerprint; vc4/vn1.3/min24/target35).
+  Direct URL: https://github.com/shivansht464-dev/zoya-ai/releases/download/zoya-latest/Zoya-AI-1.3-4-run53.apk
+- DEVICE STATUS: still **not tested on a physical phone by the
+  developer** — user must uninstall any older debug-signed Zoya once
+  (different signer), then install this vc4 signed release; future
+  releases update in place with the same fingerprint.
