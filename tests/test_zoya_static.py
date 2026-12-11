@@ -113,6 +113,29 @@ class TestGeminiFix(unittest.TestCase):
         self.assertIn("'x-goog-api-key': settings.apiKey", INDEX)
 
 
+class TestAgentMemoryFeedbackStage4(unittest.TestCase):
+    def test_agent_plan_verification(self):
+        self.assertIn("function summarizeAgentPlan", INDEX)
+        self.assertIn("Plan structure verified", INDEX)
+        self.assertIn("Plan verification", INDEX)
+
+    def test_relevance_ranked_memory_retrieval(self):
+        self.assertIn("function getLearningContext(promptText)", INDEX)
+        self.assertIn("getLearningContext(prompt)", INDEX)
+        self.assertIn("slice(0, 10)", INDEX)
+
+    def test_memory_edit_and_export(self):
+        self.assertIn("editingMemoryId", INDEX)
+        self.assertIn("Update Memory", INDEX)
+        self.assertIn('id="exportMemoryBtn"', INDEX)
+        self.assertIn("zoya-memories.json", INDEX)
+
+    def test_feedback_with_secret_filtered_context(self):
+        self.assertIn("function recordFeedback(rating, contextText)", INDEX)
+        self.assertIn("entry.context = cleanContext", INDEX)
+        self.assertIn("recordFeedback('helpful', text)", INDEX)
+
+
 class TestMemoryAndAgentInvariants(unittest.TestCase):
     def test_storage_caps(self):
         self.assertIn("slice(-50)", INDEX)   # chat/memory caps

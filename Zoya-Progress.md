@@ -75,6 +75,22 @@ these updates automatically — the files in the repo are the record.
 6. Current/next: **Stage 4 (Agent Brain / memory / feedback) is current.**
 7. User action: **Pending** — phone test of mic permission flow + recognizer.
 
+### Step 4 — Agent Brain / memory / feedback (in commit following this entry)
+1. Task: planned Agent Brain, persistent memory, feedback improvements.
+2. Changed: `index.html` (+synced asset) — `summarizeAgentPlan()` + agent
+   reply verification note/step badge; `getLearningContext(promptText)`
+   relevance ranking (top 10, preference boost, fallback last 5);
+   memory Edit (inline, `editingMemoryId`) + Export JSON button/handler;
+   `recordFeedback(rating, contextText)` with secret-filtered 120-char
+   context; tests +4. Backup of pre-stage `index.html` kept outside repo.
+3. Commands: sync script, `python3 -m unittest discover -s tests -v`.
+4. Results: 20/20 tests pass; JS syntax pass.
+5. Errors/fixes: one edit failed on a literal `\n` mismatch (file contains
+   backslash-n); fixed by editing a smaller unique substring. No app error.
+6. Current/next: Stage 5 (Hindi female voice + Test Voice) is next.
+7. User action: **Pending** — device test of memory export download in
+   WebView; live agent/Gemini quality needs valid key on device/network.
+
 
 
 ## Stage 0 — Inspection + reconcile remote (done)
@@ -127,9 +143,18 @@ these updates automatically — the files in the repo are the record.
 - Verified: unit tests, JS syntax, Kotlin compiles (`compileDebugKotlin`).
 - Unverified: actual mic capture / recognizer behaviour on a phone.
 
-## Stage 4 — Agent Brain, persistent memory, feedback improvements (planned)
-- Structured plan summary/verification, relevance-ranked memory retrieval,
-  memory edit/export, feedback with (secret-filtered) context.
+## Stage 4 — Agent Brain, persistent memory, feedback improvements (done, device unverified)
+- `summarizeAgentPlan()` structurally verifies model plans (numbered/bullet
+  steps + verification wording) and appends an honest note/badge with the
+  step count; executes nothing. Memory retrieval is now relevance-ranked
+  by prompt keyword overlap (top 10, preference boost, else last 5).
+  Memories can be edited inline (`editingMemoryId`, Update Memory) and
+  exported as `zoya-memories.json` (Blob download). Feedback records now
+  carry a short secret-filtered context snippet (120 chars) for local
+  review; still no model training.
+- Verified: 20/20 unit tests, JS syntax, asset sync.
+- Unverified: Blob download behaviour inside the Android WebView and
+  live agent-plan quality (needs device + valid key) — Pending.
 
 ## Stage 5 — Hindi female voice selection + Test Voice (planned)
 - Scored voice matching (exact locale + female-name/metadata hints) in
