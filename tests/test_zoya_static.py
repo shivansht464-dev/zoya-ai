@@ -221,7 +221,7 @@ assert.strictEqual(classifyTask('search Taj Mahal').intent, 'research');
 assert.strictEqual(classifyTask('memory search cats').intent, 'memory');
 assert.strictEqual(classifyTask('hello how are you').intent, 'chat');
 assert.ok(MASTER_AGENTS.length >= 8);
-assert.strictEqual(MASTER_AGENTS.find(a => a.id === 'coding').status, 'not available');
+assert.strictEqual(MASTER_AGENTS.find(a => a.id === 'coding').status, 'limited');
 assert.ok(TOOL_REGISTRY.find(t => t.name === 'phone.call').permission.includes('CALL_PHONE'));
 assert.strictEqual(categorizeMemory('Mujhe Hindi mein jawab pasand hain'), 'preference');
 assert.strictEqual(categorizeMemory('Zoya app ka bug fix karna hai'), 'project');
@@ -434,6 +434,21 @@ class TestCalendarB4(unittest.TestCase):
         self.assertIn("android.permission.WRITE_CALENDAR", MANIFEST)
         self.assertIn('id="calendarListBtn"', INDEX)
         self.assertIn("onZoyaCalendarResult", INDEX)
+
+
+class TestSandboxNotificationsB5(unittest.TestCase):
+    def test_coding_sandbox(self):
+        self.assertIn("function runSandboxedCode", INDEX)
+        self.assertIn("sandbox', 'allow-scripts'", INDEX)
+        self.assertIn('id="runCodeBtn"', INDEX)
+        self.assertIn('id="codeInput"', INDEX)
+
+    def test_notifications_and_call_guard(self):
+        self.assertIn("fun showNotification(", KOTLIN)
+        self.assertIn("POST_NOTIFICATIONS", MANIFEST)
+        self.assertIn("onZoyaNotificationResult", INDEX)
+        self.assertIn("callInProgress", INDEX)
+        self.assertIn('id="testNotificationBtn"', INDEX)
 
 
 class TestMemoryAndAgentInvariants(unittest.TestCase):

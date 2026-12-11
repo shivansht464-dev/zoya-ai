@@ -63,8 +63,8 @@ pipeline, not separate processes:
 | Research | Implemented (limited) | Wikipedia OpenSearch + summary (related titles) + Gemini grounding (paid tier) |
 | Memory | Implemented (local) | saved memories, categories, relevance retrieval, search |
 | Automation | Implemented (allow-list) | timer/time/battery/vibrate/YouTube/WhatsApp/Call tools |
-| File & Document | Text files only | Settings file picker: TXT/MD/JSON/CSV/code analysis + preview-to-chat (binary formats Pending, clearly messaged in UI) |
-| Coding | **Not implemented** | no sandboxed code execution in WebView/native shell; needs a dedicated native/workspace module + approval policy |
+| File & Document | Text + basic binary | Settings file picker: TXT/MD/JSON/CSV/code analysis, ZIP/DOCX/XLSX/PDF-basic text extraction, preview-to-chat (scanned/complex docs Pending, clearly messaged) |
+| Coding | Limited (JS sandbox) | Settings JS runner in a no-bridge sandboxed iframe (explicit Run only); full project editing needs a native workspace module + approval policy |
 | Testing/QA | In CI/dev only | unit tests + Actions build run in the pipeline, not on-device |
 | Security | Policy layer | tool allow-lists, secret rejection, confirmations (no separate runtime) |
 

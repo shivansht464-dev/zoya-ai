@@ -320,6 +320,7 @@
         </div>
       </div>
 
+      <button id="testNotificationBtn" type="button" class="w-full py-2.5 rounded-xl bg-cyan-400/10 border border-cyan-400/25 text-cyan-200 text-xs font-semibold">Test Notification (Android)</button>
       <button id="saveSettingsBtn" type="button" class="w-full py-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-[#00141A] font-bold text-sm transition">Save Settings</button>
       <button id="clearChatBtn" type="button" class="w-full py-2.5 rounded-xl bg-[#132035] border border-slate-700 text-slate-300 text-xs font-medium">Clear Conversation Memory</button>
 
@@ -348,6 +349,14 @@
         <h3 class="text-sm font-bold text-white">Calendar (Android)</h3>
         <p class="text-[11px] text-slate-400">Pehli baar permission maangega. Voice/text: "calendar dikhao", "kal ke events", "calendar mein add karo: kal 10 baje meeting report".</p>
         <button id="calendarListBtn" type="button" class="w-full py-2 rounded-xl bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">List Next 7 Days</button>
+      </div>
+
+      <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
+        <h3 class="text-sm font-bold text-white">Coding Sandbox (JavaScript)</h3>
+        <p class="text-[11px] text-slate-400">Apna likha sync JavaScript yahan RUN karein — code alag sandboxed iframe mein chalta hai (native bridge/app access nahi, 3-second limit). Model-generated code kabhi auto-run nahi hota; app/project files change nahi hoti.</p>
+        <textarea id="codeInput" rows="4" placeholder="Example: 2 + 3 * 4  ya  console.log('namaste')" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"></textarea>
+        <button id="runCodeBtn" type="button" class="w-full py-2 rounded-xl bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Run Code (sandbox)</button>
+        <pre id="codeOutput" class="text-xs text-slate-300 whitespace-pre-wrap bg-[#060B14] border border-[#1E3250] rounded-xl p-2 min-h-[2rem]">Output yahan dikhega.</pre>
       </div>
 
       <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
@@ -741,6 +750,9 @@
       let zoyaMood = 'Cheerful';
       let recognition = null;
       let nativeListening = false;
+      let callInProgress = false;
+      let sandboxFrame = null;
+      let sandboxTimer = null;
       let timerInterval = null;
       let timerRemaining = 0;
       let sosInterval = null;
@@ -1331,7 +1343,7 @@
         { id: 'memory', name: 'Memory Agent', status: 'active', detail: 'Local saved memories, categories, relevance retrieval, tasks' },
         { id: 'automation', name: 'Automation Agent', status: 'active (allow-list)', detail: 'Timer/time/battery/vibrate, YouTube, WhatsApp, direct calls' },
         { id: 'file', name: 'File & Document Agent', status: 'text files', detail: 'TXT/MD/JSON/CSV/code reading; binary parsers not yet built' },
-        { id: 'coding', name: 'Coding Agent', status: 'not available', detail: 'Needs a sandboxed workspace module (not in the WebView)' },
+        { id: 'coding', name: 'Coding Agent', status: 'limited', detail: 'JS snippet sandbox (Settings, iframe) only; full project editing needs a native workspace module' },
         { id: 'testing', name: 'Testing/QA Agent', status: 'CI only', detail: 'Unit tests + APK builds run in GitHub Actions, not on-device' },
         { id: 'security', name: 'Security Agent', status: 'policy layer', detail: 'Tool allow-lists, confirmations, secret rejection (no separate runtime)' }
       ];
@@ -1346,6 +1358,8 @@
         { name: 'task.manage', permission: 'local storage only', confirmation: 'explicit add/done/delete commands' },
         { name: 'file.read-text', permission: 'user-picked file only', confirmation: 'user selects file; preview sent only on Send' },
         { name: 'calendar.manage', permission: 'READ/WRITE_CALENDAR (runtime)', confirmation: 'Android permission prompt' },
+        { name: 'notify.post', permission: 'POST_NOTIFICATIONS (runtime, API 33+)', confirmation: 'Android permission prompt' },
+        { name: 'code.run-js', permission: 'sandbox iframe (no native bridge)', confirmation: 'explicit Run tap; model code never auto-runs' },
         { name: 'llm.plan / llm.chat', permission: 'user provider API key', confirmation: 'key configured by user in Settings' }
       ];
 
@@ -1799,6 +1813,51 @@
         return Number(result.toFixed(10));
       }
 
+      function runSandboxedCode(code) {
+        const out = document.getElementById('codeOutput');
+        const cleanupSandbox = () => {
+          if (sandboxFrame) { sandboxFrame.remove(); sandboxFrame = null; }
+          if (sandboxTimer) { clearTimeout(sandboxTimer); sandboxTimer = null; }
+        };
+        cleanupSandbox();
+        if (out) out.textContent = 'Running…';
+        const frame = document.createElement('iframe');
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.style.display = 'none';
+        const closingTag = '<' + '/' + 'script>';
+        const safePayload = String(code || '').split(closingTag).join('<' + String.fromCharCode(92) + '/script>');
+        const inner =
+          'var __logs=[];' +
+          'function __send(t,v){try{parent.postMessage({type:t,value:String(v==null?"":v)},"*");}catch(e){}}' +
+          'console.log=function(){__logs.push(Array.prototype.slice.call(arguments).join(" "));};' +
+          'console.error=console.log;console.warn=console.log;' +
+          'window.onerror=function(m){__send("error",m);return true;};' +
+          'var __r;try{__r=(function(){' + safePayload + String.fromCharCode(10) + ';})();}catch(e){__send("error",e&&e.message?e.message:e);}' +
+          'if(typeof __r!=="undefined")__send("result",__r);' +
+          '__send("logs",__logs.join(String.fromCharCode(10)));';
+        frame.srcdoc = '<!DOCTYPE html><script>' + inner + closingTag;
+        document.body.appendChild(frame);
+        sandboxFrame = frame;
+        sandboxTimer = setTimeout(() => {
+          if (out && out.textContent === 'Running…') out.textContent = 'Timeout: code 3 second mein complete nahi hua (async/infinite code sandbox mein allowed nahi).';
+          cleanupSandbox();
+        }, 3000);
+      }
+
+      window.addEventListener('message', (event) => {
+        if (!sandboxFrame || event.source !== sandboxFrame.contentWindow) return;
+        const data = event.data || {};
+        const out = document.getElementById('codeOutput');
+        if (!out) return;
+        if (data.type === 'result') {
+          out.textContent = 'Result: ' + data.value;
+        } else if (data.type === 'error') {
+          out.textContent = 'Error: ' + data.value;
+        } else if (data.type === 'logs' && data.value) {
+          out.textContent = (out.textContent && out.textContent !== 'Running…' ? out.textContent + String.fromCharCode(10) : '') + data.value;
+        }
+      });
+
       function showCalendarEvents(dayOffset) {
         const NL = String.fromCharCode(10);
         if (!(window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.listCalendarEvents === 'function')) {
@@ -1922,7 +1981,13 @@
           if (dialNumber && dialNumber.replace(/\D/g, '').length >= 3) {
             const displayName = matched ? matched.name : callTarget;
             if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.callPhone === 'function') {
+              if (callInProgress) {
+                return { handled: true, reply: 'Ek call pehle se lag rahi hai — permission/calling complete hone ka wait karein.', badge: 'Smart Calling' };
+              }
+              callInProgress = true;
+              setTimeout(() => { callInProgress = false; }, 15000);
               window.onZoyaCallResult = (ok, message) => {
+                callInProgress = false;
                 showToast(message || (ok ? `Calling ${displayName}…` : 'Call nahi ho paya.'));
                 if (!ok) {
                   addMessage(`Call nahi ho paya. Neeche button se dialer khulega.`, false, 'Smart Calling', `tel:${dialNumber}`, `Call ${displayName}`);
@@ -1985,6 +2050,20 @@
           const q = raw.replace(/^(search|google|wiki|kya hai)\s+(for\s+)?/i, '').trim();
           const sr = await wikiAndWebSearch(q);
           return { handled: true, reply: sr.reply, badge: sr.badge, linkUrl: sr.linkUrl, linkLabel: sr.linkLabel };
+        }
+
+        // Notification (Android bridge; POST_NOTIFICATIONS permission)
+        if (lower.startsWith('notify ') || lower.startsWith('notification bhejo')) {
+          const notifyText = raw.replace(/^(notify|notification bhejo)\s+/i, '').trim();
+          if (notifyText && window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.showNotification === 'function') {
+            window.onZoyaNotificationResult = (ok, message) => {
+              showToast(message || (ok ? 'Notification bhej diya.' : 'Notification nahi gaya.'));
+            };
+            try { window.ZoyaNativeVoice.showNotification('Zoya', notifyText); }
+            catch (e) { showToast('Notification service start nahi ho payi.'); }
+            return { handled: true, reply: `Notification bhej rahi hoon: "${notifyText}"`, badge: 'Notification' };
+          }
+          return { handled: true, reply: 'Notifications sirf Android app (APK) mein kaam karenge. Web mein supported nahi hai.', badge: 'Notification' };
         }
 
         // Phone Controls: Time, Battery, Timer, Vibrate, WakeLock
@@ -3084,6 +3163,23 @@ Optionally append ONE tag at the end if needed:
         const el = document.getElementById('imageResult');
         if (el) el.textContent = 'Image bhej di gayi. Nayi image ke liye phir select karein.';
         setOrbState('IDLE');
+      });
+      document.getElementById('runCodeBtn').addEventListener('click', () => {
+        const code = document.getElementById('codeInput').value;
+        if (!code.trim()) {
+          showToast('Pehle kuch code likhein.');
+          return;
+        }
+        runSandboxedCode(code);
+      });
+      document.getElementById('testNotificationBtn').addEventListener('click', () => {
+        if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.showNotification === 'function') {
+          window.onZoyaNotificationResult = (ok, message) => showToast(message || (ok ? 'Notification bhej diya.' : 'Notification nahi gaya.'));
+          try { window.ZoyaNativeVoice.showNotification('Zoya Test', 'Notification permission aur delivery test safal raha to ye dikhega.'); }
+          catch (e) { showToast('Notification service start nahi ho payi.'); }
+        } else {
+          showToast('Notifications sirf Android app mein kaam karenge.');
+        }
       });
       document.getElementById('calendarListBtn').addEventListener('click', () => {
         switchTab('hud');

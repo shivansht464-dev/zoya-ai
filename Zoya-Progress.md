@@ -619,3 +619,29 @@ these updates automatically — the files in the repo are the record.
    duplicate-call guard next.
 7. User action: Pending — on phone grant calendar permissions and test
    "calendar dikhao" / "calendar mein add karo: kal 10 baje ...".
+
+### Step B5 — Coding sandbox + notifications + duplicate-call guard
+1. Task: autonomous coding (sandboxed), personal-assistant notifications,
+   reliability guard against duplicate calls.
+2. Changed: `index.html` (+asset): Coding Sandbox Settings card —
+   user-typed sync JS runs in a `sandbox="allow-scripts"` iframe
+   (no same-origin, so no native bridge/app access), console/result/
+   error capture via postMessage, 3s timeout cleanup, closing-tag
+   escaping; model-generated code never auto-runs. Notifications:
+   Kotlin `showNotification()` bridge (channel on API 26+, legacy
+   builder below, POST_NOTIFICATIONS runtime request on API 33+,
+   pending-title/body preserved), manifest permission, JS "notify ..."
+   command + Test Notification button. Duplicate-call guard
+   (`callInProgress`, callback + 15s safety reset). Registries updated
+   (coding = limited, notify/code tools added); ARCHITECTURE rows updated.
+3. Commands: sync script, unit tests, `compileDebugKotlin`.
+4. Results: 45/45 tests pass; Kotlin BUILD SUCCESSFUL. Sandbox output,
+   notification delivery and call behaviour: Pending device/browser test.
+5. Errors/fixes: none in this step (coding registry status assertion in
+   tests updated to the new limited status).
+6. Current/next: B6 final build/CI/report; remaining documented
+   pendings (encryption-at-rest UX, full project coding workspace,
+   binary-complex parsers/OCR, smart-home) stay honestly Pending.
+7. User action: Pending — on phone: run a JS snippet in sandbox
+   (expect Result + logs), tap Test Notification (allow permission),
+   test two rapid call commands (second should be guarded).

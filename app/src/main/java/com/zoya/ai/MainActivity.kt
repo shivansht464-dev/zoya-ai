@@ -2,6 +2,9 @@ package com.zoya.ai
 
 import android.Manifest
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.net.Uri
 import android.content.Intent
 import android.content.ActivityNotFoundException
@@ -44,6 +47,9 @@ class MainActivity : Activity() {
     private var pendingCalendarTitle: String? = null
     private var pendingCalendarBegin = 0L
     private var pendingCalendarEnd = 0L
+    private val notificationPermissionRequest = 4107
+    private var pendingNotificationTitle: String? = null
+    private var pendingNotificationBody: String? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeech: SpeechRequest? = null
@@ -241,6 +247,18 @@ class MainActivity : Activity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == notificationPermissionRequest) {
+            val title = pendingNotificationTitle
+            val body = pendingNotificationBody
+            pendingNotificationTitle = null
+            pendingNotificationBody = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                if (title != null) launchNotification(title, body.orEmpty())
+            } else {
+                notificationCallback(false, "Notification permission denied")
+            }
+            return
+        }
         if (requestCode == calendarPermissionRequest) {
             val action = pendingCalendarAction
             pendingCalendarAction = null
@@ -492,6 +510,26 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun showNotification(title: String?, body: String?) {
+            runOnUiThread {
+                val cleanTitle = title?.trim()?.ifBlank { "Zoya" } ?: "Zoya"
+                val cleanBody = body?.trim().orEmpty()
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                    pendingNotificationTitle = cleanTitle
+                    pendingNotificationBody = cleanBody
+                    requestPermissions(
+                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        notificationPermissionRequest
+                    )
+                } else {
+                    launchNotification(cleanTitle, cleanBody)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun startListening(language: String?) {
             runOnUiThread {
                 // The native recognizer path must request RECORD_AUDIO itself;
@@ -660,6 +698,46 @@ class MainActivity : Activity() {
             )
         } catch (_: Exception) {
             calendarCallback(false, "Event add nahi ho paya")
+        }
+    }
+
+    private fun notificationCallback(ok: Boolean, message: String) {
+        evalJs("window.onZoyaNotificationResult && window.onZoyaNotificationResult($ok, ${JSONObject.quote(message)})")
+    }
+
+    private fun launchNotification(title: String, body: String) {
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            if (manager == null) {
+                notificationCallback(false, "Notification service unavailable")
+                return
+            }
+            val builder = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(
+                    NotificationChannel("zoya", "Zoya Notifications", NotificationManager.IMPORTANCE_DEFAULT)
+                )
+                Notification.Builder(this, "zoya")
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
+            val notification = builder
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .build()
+            manager.notify(notificationPermissionRequest, notification)
+            notificationCallback(true, "Notification bhej diya")
+        } catch (_: SecurityException) {
+            pendingNotificationTitle = title
+            pendingNotificationBody = body
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                notificationPermissionRequest
+            )
+        } catch (_: Exception) {
+            notificationCallback(false, "Notification nahi gaya")
         }
     }
 
