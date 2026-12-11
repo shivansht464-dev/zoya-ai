@@ -2111,7 +2111,7 @@
         }
 
         if (lower.startsWith('open ') || lower.startsWith('launch ') || lower.endsWith(' kholo') || lower.endsWith(' chalao')) {
-          const app = raw.replace(/^(open|launch)\\s+/i, '').replace(/\\s+(kholo|chalao)$/i, '').trim();
+          const app = raw.replace(/^(open|launch)\s+/i, '').replace(/\s+(kholo|chalao)$/i, '').trim();
           if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.openApp === 'function') {
             window.onZoyaOpenAppResult = (ok, message) => showToast(message || (ok ? 'App open ho gaya' : 'App nahi khul paya'));
             try { window.ZoyaNativeVoice.openApp(app); }
