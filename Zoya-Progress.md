@@ -438,3 +438,24 @@ these updates automatically — the files in the repo are the record.
 7. User action: Pending — on phone, select Neelima mode + Test Voice;
    check diagnostic voice names for a Neelima/Hindi female voice and
    judge naturalness; install Hindi voice data if missing.
+
+### Step A1 — Phase 1 audit doc + Phase 2/5/6 Master Brain & registries
+1. Task: Advanced ZOYA Phase 1 (audit/architecture), Phase 2 (Master
+   Brain), Phase 5 (multi-agent registry), Phase 6 (tool registry).
+2. Inspected/changed: new `ARCHITECTURE.md` (layout, runtime diagram,
+   data stores, tool permission model, honest security review,
+   pending deps); `index.html` (+asset): `MASTER_AGENTS` +
+   `TOOL_REGISTRY` pure registries (truthful statuses incl. coding =
+   not available), `classifyTask()` intent router, routing line
+   injected into agent-mode prompt, Settings "AI Agent System" card
+   rendering agents/tools from the registries; tests extended.
+   Backup of pre-stage index.html saved outside repo.
+3. Commands: sync script, unit tests (Node classify/registry asserts).
+4. Results: 35/35 tests pass. Master Agent is a deterministic local
+   router/planner/verifier over the existing pipeline (documented
+   design choice, not a second LLM call). Coding agent honestly
+   marked not available (no sandbox in WebView).
+5. Errors/fixes: Settings card nesting fixed by replacing the whole
+   block with correctly nested markup before testing.
+6. Current/next: A2 memory v2 + tasks + outcomes (Phases 3/4/9-local).
+7. User action: none now; device/credential pendings unchanged.

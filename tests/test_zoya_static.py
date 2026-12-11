@@ -213,6 +213,16 @@ assert.strictEqual(parseYoutubeCommand('YouTube par Arijit Singh chalao'), 'Arij
 assert.strictEqual(parseYoutubeCommand('Kesariya play karo'), 'Kesariya');
 assert.strictEqual(parseYoutubeCommand('tum play karo'), null);
 assert.strictEqual(parseYoutubeCommand('open youtube'), null);
+assert.strictEqual(classifyTask('YouTube par Kesariya chalao').intent, 'youtube');
+assert.strictEqual(classifyTask('WhatsApp Rahul: hello').intent, 'whatsapp');
+assert.strictEqual(classifyTask('Mom ko call karo').intent, 'call');
+assert.strictEqual(classifyTask('agent plan this trip').intent, 'plan');
+assert.strictEqual(classifyTask('search Taj Mahal').intent, 'research');
+assert.strictEqual(classifyTask('memory search cats').intent, 'memory');
+assert.strictEqual(classifyTask('hello how are you').intent, 'chat');
+assert.ok(MASTER_AGENTS.length >= 8);
+assert.strictEqual(MASTER_AGENTS.find(a => a.id === 'coding').status, 'not available');
+assert.ok(TOOL_REGISTRY.find(t => t.name === 'phone.call').permission.includes('CALL_PHONE'));
 console.log('pure-ok');
 """
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
@@ -261,6 +271,22 @@ class TestJarvisNeelimaModes(unittest.TestCase):
         self.assertIn("neelima", KOTLIN.lower())
         self.assertIn("score += 80", INDEX)
         self.assertIn('score += 80', KOTLIN)
+
+
+class TestAdvancedMasterBrain(unittest.TestCase):
+    def test_registries_and_routing_wired(self):
+        self.assertIn("const MASTER_AGENTS", INDEX)
+        self.assertIn("const TOOL_REGISTRY", INDEX)
+        self.assertIn("function classifyTask", INDEX)
+        self.assertIn("Master Agent routing:", INDEX)
+        self.assertIn('id="agentsList"', INDEX)
+        self.assertIn("renderAgentsAndTools", INDEX)
+
+    def test_architecture_doc(self):
+        arch = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        self.assertIn("Master Orchestrator", arch)
+        self.assertIn("Security review", arch)
+        self.assertIn("Not implemented", arch)
 
 
 class TestMemoryAndAgentInvariants(unittest.TestCase):
