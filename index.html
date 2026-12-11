@@ -338,6 +338,14 @@
       </div>
 
       <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
+        <h3 class="text-sm font-bold text-white">File Intelligence (text files)</h3>
+        <p class="text-[11px] text-slate-400">Text files select karein (.txt/.md/.json/.csv/code, max 200KB): size, lines, JSON/CSV jaanch aur preview dikhega. PDF/DOCX/XLSX/ZIP/images ke native parsers abhi Pending hain.</p>
+        <input id="fileInput" type="file" accept=".txt,.md,.json,.csv,.js,.kt,.java,.html,.xml,.log,text/plain,application/json,text/csv" class="w-full text-xs text-slate-300" />
+        <p id="fileResult" class="text-xs text-slate-300 whitespace-pre-wrap">Koi file select nahi ki.</p>
+        <button id="askFileBtn" type="button" class="w-full py-2 rounded-xl bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 text-xs font-semibold">Ask Zoya about this file</button>
+      </div>
+
+      <div class="space-y-3 bg-[#0E1726] border border-[#1A2B45] rounded-2xl p-4">
         <h3 class="text-sm font-bold text-white">Tasks (Personal Assistant)</h3>
         <p class="text-[11px] text-slate-400">Unfinished tasks yahan save hote hain. Voice se bhi: "task add ...", "mere tasks dikhao", "task done 1". Reminder ke liye "timer" command use karein.</p>
         <input id="taskInput" type="text" maxlength="200" placeholder="Example: Kal report bhejwana hai" class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none" />
@@ -483,6 +491,7 @@
       let tasks = safeRead(STORAGE_TASKS, []);
       if (!Array.isArray(tasks)) tasks = [];
       tasks = tasks.filter(item => item && typeof item.text === 'string').slice(-100);
+      let lastFileAnalysis = null;
       let taskOutcomes = safeRead(STORAGE_OUTCOMES, []);
       if (!Array.isArray(taskOutcomes)) taskOutcomes = [];
       taskOutcomes = taskOutcomes.filter(item => item && typeof item.intent === 'string' && typeof item.success === 'boolean').slice(-50);
@@ -1370,6 +1379,39 @@
         });
         return { total: list.length, failed, byIntent };
       }
+      function parseOpenSearch(data) {
+        if (!Array.isArray(data) || !Array.isArray(data[1])) return { titles: [], urls: [] };
+        return {
+          titles: data[1].filter(Boolean),
+          urls: Array.isArray(data[3]) ? data[3] : []
+        };
+      }
+
+      function analyzeTextFile(name, content) {
+        const textStr = String(content || '');
+        const lines = textStr ? textStr.split(/\r?\n/) : [];
+        const lowerName = String(name || '').toLowerCase();
+        let jsonValid = null;
+        if (lowerName.endsWith('.json')) {
+          try { JSON.parse(textStr); jsonValid = true; } catch (e) { jsonValid = false; }
+        }
+        let csvRows = 0;
+        let csvCols = 0;
+        if (lowerName.endsWith('.csv')) {
+          const rows = lines.filter(line => line.trim());
+          csvRows = rows.length;
+          csvCols = rows.length ? rows[0].split(',').length : 0;
+        }
+        return {
+          name: String(name || 'file'),
+          chars: textStr.length,
+          lines: lines.length,
+          jsonValid,
+          csvRows,
+          csvCols,
+          preview: lines.slice(0, 5).join(String.fromCharCode(10)).slice(0, 500)
+        };
+      }
       // ===PURE-TESTABLE-END===
 
       function analyzeUrlSafety(urlStr) {
@@ -1398,16 +1440,32 @@
         const cleanQ = query.trim();
         const googleUrl = `https://www.google.com/search?q=${encodeURIComponent(cleanQ)}`;
         try {
-          const wikiUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(cleanQ.replace(/\s+/g, '_'))}`;
+          // Multi-result research: OpenSearch first (natural-language
+          // queries rarely match exact article titles), then the summary
+          // of the best title, with related titles noted for verification.
+          let title = cleanQ.replace(/\s+/g, '_');
+          let related = [];
+          try {
+            const searchRes = await fetch(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(cleanQ)}&limit=3&format=json&origin=*`);
+            if (searchRes.ok) {
+              const parsed = parseOpenSearch(await searchRes.json());
+              if (parsed.titles.length) {
+                title = parsed.titles[0];
+                related = parsed.titles.slice(1);
+              }
+            }
+          } catch (e) {}
+          const wikiUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
           const res = await fetch(wikiUrl);
           if (res.ok) {
             const data = await res.json();
             if (data.extract) {
+              const wikiLink = (data.content_urls && data.content_urls.desktop && data.content_urls.desktop.page) || googleUrl;
               return {
-                reply: `${data.extract}`,
+                reply: `${data.extract}` + (related.length ? String.fromCharCode(10, 10) + 'Related titles: ' + related.join(', ') : ''),
                 badge: `Web Search: ${data.title}`,
-                linkUrl: googleUrl,
-                linkLabel: 'More on Google'
+                linkUrl: wikiLink,
+                linkLabel: 'Wikipedia article'
               };
             }
           }
@@ -2405,6 +2463,59 @@ Optionally append ONE tag at the end if needed:
         safeWrite(STORAGE_MEMORY, savedMemory);
         renderMemoryList();
         showToast('All saved memories deleted.');
+      });
+      function renderFileAnalysis(analysis) {
+        const el = document.getElementById('fileResult');
+        if (!el) return;
+        if (!analysis) {
+          el.textContent = 'Koi text file select nahi ki.';
+          return;
+        }
+        let text = `${analysis.name}: ${analysis.chars} chars, ${analysis.lines} lines`;
+        if (analysis.jsonValid !== null) text += ` • JSON valid: ${analysis.jsonValid ? 'yes' : 'no'}`;
+        if (analysis.csvRows) text += ` • CSV rows: ${analysis.csvRows}, columns: ${analysis.csvCols}`;
+        el.textContent = text + String.fromCharCode(10, 10) + analysis.preview;
+      }
+
+      document.getElementById('fileInput').addEventListener('change', async (event) => {
+        const file = event.target.files && event.target.files[0];
+        const el = document.getElementById('fileResult');
+        if (!file) return;
+        if (/\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z|jpg|jpeg|png|gif|mp3|mp4)$/i.test(file.name)) {
+          lastFileAnalysis = null;
+          if (el) el.textContent = `${file.name}: ye binary format abhi supported nahi hai. Text file (.txt/.md/.json/.csv/code) select karein — PDF/DOCX/XLSX/ZIP/images ke native parsers Pending hain.`;
+          return;
+        }
+        if (file.size > 200 * 1024) {
+          lastFileAnalysis = null;
+          if (el) el.textContent = `${file.name}: file bahut badi hai (200KB limit). Chhoti text file select karein.`;
+          return;
+        }
+        try {
+          const text = typeof file.text === 'function'
+            ? await file.text()
+            : await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ''));
+                reader.onerror = reject;
+                reader.readAsText(file);
+              });
+          lastFileAnalysis = analyzeTextFile(file.name, text);
+          renderFileAnalysis(lastFileAnalysis);
+        } catch (e) {
+          lastFileAnalysis = null;
+          if (el) el.textContent = 'File padh nahi payi. Dobara try karein ya chhoti text file select karein.';
+        }
+      });
+      document.getElementById('askFileBtn').addEventListener('click', () => {
+        if (!lastFileAnalysis) {
+          showToast('Pehle koi text file select karein.');
+          return;
+        }
+        switchTab('hud');
+        commandInput.value = `File ${lastFileAnalysis.name} ke baare mein: ${lastFileAnalysis.preview} Mera sawaal: `;
+        commandInput.focus();
+        showToast('File preview chat mein daal diya — sawaal likhkar bhejein. Preview sirf Send par hi AI ko jayega.');
       });
       document.getElementById('addTaskBtn').addEventListener('click', () => {
         const field = document.getElementById('taskInput');

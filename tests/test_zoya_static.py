@@ -236,6 +236,15 @@ const oc = summarizeOutcomes([{intent: 'call', success: false}, {intent: 'call',
 assert.strictEqual(oc.failed, 1);
 assert.strictEqual(oc.byIntent.call.failed, 1);
 assert.strictEqual(classifyTask('task add kal milna hai').intent, 'task');
+assert.deepStrictEqual(parseOpenSearch(['taj', ['Taj Mahal', 'Taj Mahal Palace'], [], ['u1', 'u2']]), {titles: ['Taj Mahal', 'Taj Mahal Palace'], urls: ['u1', 'u2']});
+assert.deepStrictEqual(parseOpenSearch(null), {titles: [], urls: []});
+const fa = analyzeTextFile('data.json', '{"a":1}' + String.fromCharCode(10) + '{"b":2}');
+assert.strictEqual(fa.jsonValid, false);
+assert.strictEqual(fa.lines, 2);
+const fb = analyzeTextFile('t.csv', 'a,b,c' + String.fromCharCode(10) + '1,2,3' + String.fromCharCode(10) + '4,5,6');
+assert.strictEqual(fb.csvRows, 3);
+assert.strictEqual(fb.csvCols, 3);
+assert.strictEqual(analyzeTextFile('ok.json', '{"a":1}').jsonValid, true);
 console.log('pure-ok');
 """
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
@@ -321,6 +330,20 @@ class TestAdvancedMemoryTasksOutcomes(unittest.TestCase):
         self.assertIn("recent task outcomes".lower(), INDEX.lower())
         self.assertIn('id="clearOutcomesBtn"', INDEX)
         self.assertIn("recordTaskOutcome('plan', true)", INDEX)
+
+
+class TestAdvancedResearchAndFiles(unittest.TestCase):
+    def test_multi_source_research(self):
+        self.assertIn("action=opensearch", INDEX)
+        self.assertIn("function parseOpenSearch", INDEX)
+        self.assertIn("Related titles:", INDEX)
+
+    def test_text_file_intelligence(self):
+        self.assertIn('id="fileInput"', INDEX)
+        self.assertIn('id="askFileBtn"', INDEX)
+        self.assertIn("function analyzeTextFile", INDEX)
+        self.assertIn("binary format abhi supported nahi", INDEX)
+        self.assertIn("200 * 1024", INDEX)
 
 
 class TestMemoryAndAgentInvariants(unittest.TestCase):

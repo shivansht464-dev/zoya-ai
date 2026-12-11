@@ -483,3 +483,27 @@ these updates automatically — the files in the repo are the record.
 5. Errors/fixes: above regex gap fixed + retest pass.
 6. Current/next: A3 research multi-source + file intelligence (text).
 7. User action: none now; device pendings unchanged.
+
+### Step A3 — Research engine + text file intelligence (Phases 7/9)
+1. Task: multi-source research with verification aids; file reading/
+   analysis for supported formats without faking binary parsers.
+2. Changed: `index.html` (+asset): `wikiAndWebSearch` now uses Wikipedia
+   OpenSearch (top title + related titles noted) then article summary
+   with Wikipedia link (Google fallback preserved); pure
+   `parseOpenSearch`. Settings File Intelligence card: user-picked
+   text file (≤200KB) read via File API, pure `analyzeTextFile`
+   (chars/lines, JSON validity, CSV rows/cols, 500-char preview),
+   "Ask Zoya about this file" inserts preview into chat (sent to AI
+   only when user presses Send). Binary formats (PDF/DOCX/XLSX/ZIP/
+   images) get a clear not-supported message — native parsers Pending.
+   `ARCHITECTURE.md` status rows updated.
+3. Commands: sync script, unit tests (Node pure behaviour).
+4. Results: 40/40 tests pass. Live Wikipedia fetch in-app: Pending
+   device/network verification (code path + fallback tested statically).
+5. Errors/fixes: test script itself had Python `\n` escaping turning
+   JS strings into multi-line syntax errors (test-only bug, found by
+   running tests); fixed with String.fromCharCode(10), re-ran green.
+   App code was not the cause.
+6. Current/next: A4 final — full tests, APK build, push, CI, final
+   deliverables report (audit/features/pending/security/install).
+7. User action: Pending — device tests incl. file picker on phone.
