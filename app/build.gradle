@@ -11,8 +11,13 @@ android {
         applicationId 'com.zoya.ai'
         minSdk 24
         targetSdk 35
-        versionCode 7
-        versionName '1.5'
+        versionCode 8
+        versionName '1.6'
+        // Built-in Khushi voice token, injected by CI from the GitHub secret
+        // KHUSHI_APP_TOKEN. Never committed; empty when the secret is absent.
+        def khushiToken = (System.getenv('KHUSHI_APP_TOKEN') ?: '').trim().replace('\\', '').replace('"', '')
+        buildConfigField 'String', 'KHUSHI_TOKEN', "\"${khushiToken}\""
+
     }
 
     // Permanent release signing: credentials come ONLY from environment
@@ -37,6 +42,10 @@ android {
             signingConfig signingConfigs.release
             minifyEnabled false
         }
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     compileOptions {

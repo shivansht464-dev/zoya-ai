@@ -7,6 +7,13 @@ pushed, built, and its tested APK uploaded to GitHub Releases
 download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
+## 1.6 (code 8): Khushi voice token built in
+
+- The Khushi natural voice token is built into the APK by CI from the
+  GitHub secret `KHUSHI_APP_TOKEN` (never committed). No Settings entry
+  needed; a token saved in Settings still overrides it.
+- Device status: NOT YET TESTED on a physical phone.
+
 ## 1.5 (code 7): Installs without turning off Play Protect
 
 - Removed the Accessibility service (Play Protect blocks sideloaded apps

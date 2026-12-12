@@ -619,3 +619,9 @@ console.log('agent-ok');
         self.assertIn("fun setKhushiToken(", KOTLIN)
         self.assertIn("speakWithAndroidTts(request.copy(text = rest))", KOTLIN)
         self.assertIn("setKhushiToken", INDEX)
+        # Built-in token comes only from the CI secret, never a literal.
+        self.assertIn("BuildConfig.KHUSHI_TOKEN", voice)
+        gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
+        self.assertIn("System.getenv('KHUSHI_APP_TOKEN')", gradle)
+        workflow = (ROOT / ".github/workflows/build-android-apk.yml").read_text(encoding="utf-8")
+        self.assertIn("secrets.KHUSHI_APP_TOKEN", workflow)

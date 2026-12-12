@@ -51,6 +51,8 @@ jobs:
           printf %s "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
           test -s "$RUNNER_TEMP/signing/release.keystore"
       - name: Build debug APK (preserved)
+        env:
+          KHUSHI_APP_TOKEN: ${{ secrets.KHUSHI_APP_TOKEN }}
         run: gradle --no-daemon assembleDebug
       - name: Build signed release APK
         env:
@@ -58,6 +60,7 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KHUSHI_APP_TOKEN: ${{ secrets.KHUSHI_APP_TOKEN }}
         run: gradle --no-daemon assembleRelease
       - name: Verify release signature (stable signer)
         run: |

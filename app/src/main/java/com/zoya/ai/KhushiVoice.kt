@@ -21,8 +21,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Natural female voice for Zoya from the user's own Khushi Warm Voice server.
- * The app token is entered once in Zoya Settings and kept only in this app's
- * private storage (never in the source code, since the repository is public).
+ * The app token comes built into the APK (CI injects it from the GitHub secret
+ * KHUSHI_APP_TOKEN, never committed). A token saved in Zoya Settings overrides it.
  * Replies are spoken sentence by sentence: the next sentence is fetched while
  * the current one plays. Short phrases are cached on the phone.
  * Any failure returns false so the caller can fall back to Android TTS.
@@ -66,7 +66,9 @@ class KhushiVoice(private val context: Context) {
     @Volatile private var generation = 0L
     @Volatile private var player: MediaPlayer? = null
 
-    fun hasToken(): Boolean = prefs.getString(KEY_TOKEN, "").orEmpty().isNotBlank()
+    private fun token(): String =
+        prefs.getString(KEY_TOKEN, "").orEmpty().ifBlank { BuildConfig.KHUSHI_TOKEN.trim() }
+    fun hasToken(): Boolean = token().isNotBlank()
     fun voiceName(): String = prefs.getString(KEY_VOICE, "Leda").orEmpty().ifBlank { "Leda" }
 
     fun clearToken() { prefs.edit().remove(KEY_TOKEN).apply() }
@@ -177,7 +179,7 @@ class KhushiVoice(private val context: Context) {
                 return cf.readBytes()
             }
         } catch (_: Exception) { }
-        val token = prefs.getString(KEY_TOKEN, "").orEmpty()
+        val token = token()
         if (token.isBlank()) return null
         return try {
             val c = URL(TTS_URL).openConnection() as HttpURLConnection
