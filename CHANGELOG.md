@@ -12,6 +12,11 @@ until verified on a physical phone. Secrets/keystores are never committed.
 - The Khushi natural voice token is built into the APK by CI from the
   GitHub secret `KHUSHI_APP_TOKEN` (never committed). No Settings entry
   needed; a token saved in Settings still overrides it.
+- YouTube now plays the first matching video instead of stopping at search:
+  the resolver fetches the desktop results page (the mobile page escaped
+  its JSON so no video was found) and prefers real result entries.
+- Hindi commands like "youtube par न्यू सॉन्ग प्ले कर दो" or "केसरिया चला
+  दो" now give a clean song name (play/chala do/baja do are stripped).
 - Device status: NOT YET TESTED on a physical phone.
 
 ## 1.5 (code 7): Installs without turning off Play Protect

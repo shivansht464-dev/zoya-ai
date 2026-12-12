@@ -483,15 +483,14 @@ class MainActivity : Activity() {
                 var videoId: String? = null
                 var fetchError: String? = null
                 try {
-                    val connection = URL(YoutubeResolver.searchUrl(cleanQuery))
+                    val connection = URL(YoutubeResolver.fetchUrl(cleanQuery))
                         .openConnection() as HttpURLConnection
                     connection.connectTimeout = 8000
-                    connection.readTimeout = 8000
-                    connection.setRequestProperty(
-                        "User-Agent",
-                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
-                    )
-                    val html = connection.inputStream.bufferedReader().readText()
+                    connection.readTimeout = 10000
+                    connection.setRequestProperty("User-Agent", YoutubeResolver.USER_AGENT)
+                    connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+                    connection.setRequestProperty("Cookie", "CONSENT=YES+1; SOCS=CAI")
+                    val html = connection.inputStream.bufferedReader(Charsets.UTF_8).readText()
                     connection.disconnect()
                     videoId = YoutubeResolver.firstVideoId(html)
                 } catch (e: Exception) {

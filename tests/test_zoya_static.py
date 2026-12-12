@@ -216,6 +216,10 @@ assert.strictEqual(parseYoutubeCommand('YouTube par Arijit Singh chalao'), 'Arij
 assert.strictEqual(parseYoutubeCommand('Kesariya play karo'), 'Kesariya');
 assert.strictEqual(parseYoutubeCommand('tum play karo'), null);
 assert.strictEqual(parseYoutubeCommand('open youtube'), null);
+assert.strictEqual(parseYoutubeCommand('youtube par न्यू सॉन्ग प्ले कर दो'), 'new song');
+assert.strictEqual(parseYoutubeCommand('यूट्यूब पर केसरिया चला दो'), 'केसरिया');
+assert.strictEqual(parseYoutubeCommand('Kesariya play kar do'), 'Kesariya');
+assert.strictEqual(parseYoutubeCommand('youtube pe arijit singh ke gaane'), 'arijit singh ke gaane');
 assert.strictEqual(classifyTask('YouTube par Kesariya chalao').intent, 'youtube');
 assert.strictEqual(classifyTask('WhatsApp Rahul: hello').intent, 'whatsapp');
 assert.strictEqual(classifyTask('Mom ko call karo').intent, 'call');

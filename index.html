@@ -1246,6 +1246,10 @@
           [/खोलो/gu, 'kholo'], [/खोल/gu, 'kholo'], [/मम्मी/gu, 'mummy'],
           [/माँ/gu, 'maa'], [/मां/gu, 'maa'], [/मदर/gu, 'mother'],
           [/को/gu, 'ko'], [/कॉल/gu, 'call'], [/फोन/gu, 'phone'],
+          [/प्ले/gu, 'play'], [/सॉन्ग/gu, 'song'], [/सोंग/gu, 'song'], [/न्यू/gu, 'new'],
+          [/वीडियो/gu, 'video'], [/सर्च/gu, 'search'],
+          [/कर\s?दो/gu, 'kar do'], [/कर\s?दे/gu, 'kar de'], [/चला\s?दो/gu, 'chala do'],
+          [/बजा\s?दो/gu, 'baja do'], [/सुना\s?दो/gu, 'suna do'], [/लगा\s?दो/gu, 'laga do'],
           [/करो/gu, 'karo'], [/लगाओ/gu, 'lagao'],
           [/\sपर\s/gu, ' par '], [/^पर\s/gu, 'par '], [/\sपर$/gu, ' par'],
           [/चलाओ/gu, 'chalao'], [/बजाओ/gu, 'bajao'], [/सुनाओ/gu, 'sunao'],
@@ -1253,7 +1257,7 @@
           [/प्लीज/gu, 'please']
         ];
         for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement);
-        return text.replace(/[।,!?]+/g, ' ').replace(/\\s+/g, ' ').trim();
+        return text.replace(/[।,!?]+/g, ' ').replace(/\s+/g, ' ').trim();
       }
 
 
@@ -1324,8 +1328,8 @@
         return String(query || '')
           .trim()
           .replace(/^(par|pe)\s+/i, '')
-          .replace(/\s+(chalao|play karo|bajao|sunao|kholo|sunna hai|play)$/i, '')
-          .replace(/^(chalao|play karo|bajao|sunao|kholo|sunna hai|play|search|open)$/i, '')
+          .replace(/\s+(play kar do|play kardo|play kar de|play karo|play karna|play|chala do|chalao|baja do|bajao|suna do|sunao|laga do|lagao|kholo|sunna hai)$/i, '')
+          .replace(/^(play kar do|play kardo|play kar de|play karo|play karna|play|chala do|chalao|baja do|bajao|suna do|sunao|laga do|lagao|kholo|sunna hai|search|open)$/i, '')
           .trim();
       }
 
@@ -1345,7 +1349,7 @@
       }
 
       function parseYoutubeCommand(rawText) {
-        const s = String(rawText || '').trim();
+        const s = normalizeVoiceCommand(rawText);
         let m;
         if ((m = s.match(/^mujhe\s+youtube\s+par\s+(.+)$/i))) {
           const q = cleanYoutubeQuery(m[1]);
@@ -1363,11 +1367,11 @@
           const q = cleanYoutubeQuery(m[1]);
           return q || null;
         }
-        if ((m = s.match(/^(.+?)\s+youtube\s+par\s+(?:chalao|bajao|sunao|play karo)$/i))) {
+        if ((m = s.match(/^(.+?)\s+youtube\s+(?:par|pe)\s+(?:play kar do|play kardo|play kar de|play karo|play karna|play|chala do|chalao|baja do|bajao|suna do|sunao|laga do|lagao|kholo|sunna hai)$/i))) {
           const q = cleanYoutubeQuery(m[1]);
           return q || null;
         }
-        if ((m = s.match(/^(.+?)\s+(?:play karo|chalao|bajao|sunao)$/i))) {
+        if ((m = s.match(/^(.+?)\s+(?:play kar do|play kardo|play kar de|play karo|chala do|chalao|baja do|bajao|suna do|sunao|laga do)$/i))) {
           const q = cleanYoutubeQuery(m[1]);
           if (!q || q.length < 3) return null;
           if (/^(tum|aap|ye|woh|kuch|kya|video|song|gaana)$/i.test(q)) return null;

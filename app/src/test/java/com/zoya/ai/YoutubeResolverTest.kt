@@ -13,6 +13,14 @@ class YoutubeResolverTest {
     }
 
     @Test
+    fun mobileEscapedPageAndRendererPreferred() {
+        val mobile = """\x7b\x22adVideo\x22:\x7b\x22videoId\x22:\x22AAAAAAAAAAA\x22\x7d,\x22videoWithContextRenderer\x22:\x7b\x22videoId\x22:\x22dQw4w9WgXcQ\x22"""
+        assertEquals("dQw4w9WgXcQ", YoutubeResolver.firstVideoId(mobile))
+        val desktop = """{"videoId":"AAAAAAAAAAA"},{"videoRenderer":{"videoId":"abc12345678","x":1}}"""
+        assertEquals("abc12345678", YoutubeResolver.firstVideoId(desktop))
+    }
+
+    @Test
     fun returnsNullWhenMissing() {
         assertNull(YoutubeResolver.firstVideoId("""{"x":1}"""))
         assertNull(YoutubeResolver.firstVideoId(null))
