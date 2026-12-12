@@ -1,0 +1,124 @@
+# Changelog — Zoya AI (branch: zoya-agent-improvements)
+
+Per the permanent workflow: every completed milestone is committed +
+pushed, built, and its tested APK uploaded to GitHub Releases
+(`zoya-latest`) with a versioned filename
+`Zoya-AI-<versionName>-<versionCode>-run<runNumber>.apk` and a direct
+download URL in the progress report. APKs are labelled device-untested
+until verified on a physical phone. Secrets/keystores are never committed.
+
+## 1.6 (code 8): Khushi voice token built in
+
+- The Khushi natural voice token is built into the APK by CI from the
+  GitHub secret `KHUSHI_APP_TOKEN` (never committed). No Settings entry
+  needed; a token saved in Settings still overrides it.
+- YouTube now plays the first matching video instead of stopping at search:
+  the resolver fetches the desktop results page (the mobile page escaped
+  its JSON so no video was found) and prefers real result entries.
+- Hindi commands like "youtube par न्यू सॉन्ग प्ले कर दो" or "केसरिया चला
+  दो" now give a clean song name (play/chala do/baja do are stripped).
+- Device status: NOT YET TESTED on a physical phone.
+
+## 1.5 (code 7): Installs without turning off Play Protect
+
+- Removed the Accessibility service (Play Protect blocks sideloaded apps
+  that declare one). WhatsApp now opens the chat with the message written;
+  the user taps Send.
+- Multi-step commands wait until the user comes back to Zoya (Back button)
+  before running the next step.
+- Device status: NOT YET TESTED on a physical phone.
+
+## 1.4 (code 6): Phone agent + natural Khushi voice
+
+Completed:
+- Direct calls by name: "Rahul ko call karo" looks up the phone's contacts
+  (READ_CONTACTS) and calls with ACTION_CALL. Ambiguous names ask for the
+  full name.
+- WhatsApp auto-send: opens the chat with the message and, when the
+  "Zoya AI Agent" accessibility service is ON, presses Send once and brings
+  Zoya back. Without it, the message is prefilled and the user taps Send.
+- Multi-step commands joined with phir / aur phir / uske baad / then; steps
+  run one after another, YouTube/app-opening steps run last, and Zoya
+  reports a result per step.
+- Natural female voice from the Khushi Warm Voice server (Leda), sentence
+  by sentence with prefetch and phone cache. The app token is entered once
+  in Settings and stored only in app-private storage; Android TTS remains
+  the fallback.
+- Device status: NOT YET TESTED on a physical phone.
+
+## Single-Zoya identity + action safety (CI verification appended in COMPLETE_STATUS_REPORT.md)
+
+Completed:
+- Removed remaining Jarvis/Neelima app-code remnants (voice token,
+  dead mode-suffix helper, categorize keyword); single Zoya AI only.
+- Removed fake default Mom=112 contact (only Emergency 112 preset).
+- YouTube native-callback 12s watchdog: timeouts now log/record/
+  surface real failures instead of silently stopping after speech.
+Pending: on-phone voice/playback/call/send tests.
+
+## Action execution fix — verified YouTube playback intent, real error logging, deferred outcomes (CI verification appended in COMPLETE_STATUS_REPORT.md)
+
+Completed:
+- Full voice→intent trace fixed: central normalization incl.
+  Devanagari पर/चलाओ/बजाओ/सुनाओ; more YouTube phrasings.
+- YouTube: resolves first video and opens WATCH intent in the app
+  (search/browser fallbacks), Logcat ZoyaAction logging, JS outcome
+  recorded only from native callback. JVM unit tests added.
+Pending: on-phone playback/call/send verification (device-untested).
+
+## Voice fix milestone — central normalization, call confirmation, SMS (CI verification appended in COMPLETE_STATUS_REPORT.md)
+
+Completed:
+- normalizeVoiceCommand applied once in handleCommand (typed + native
+  + Web SpeechRecognition); "YouTube kholo"/"Open YouTube"/Devanagari
+  open-only routing; sole-verb YouTube queries fixed.
+- Calls require an explicit in-chat Call-button confirmation tap
+  before ACTION_CALL; WhatsApp/SMS prepare messages for review +
+  user Send tap (never silent).
+- versionCode 5 (versionName 1.3), same permanent release signer.
+Pending: CI run verification + on-phone tests listed in
+COMPLETE_STATUS_REPORT.md (Final Voice Fix section).
+
+## Unreleased — Permanent release signing (CI verification pending at commit time)
+
+Completed:
+- Permanent RSA release keystore generated (validity ~27 years); its
+  public SHA-256 fingerprint is recorded in Zoya-Progress.md. Private
+  key + passwords stored ONLY in GitHub Secrets
+  (`RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`,
+  `RELEASE_KEY_PASSWORD`, `RELEASE_KEY_ALIAS`) and in a local
+  credentials backup outside the repo (`~/zoya-signing/`, chmod 600).
+- `app/build.gradle`: conditional `signingConfigs.release` from env
+  vars; debug builds unchanged. versionCode 3→4, versionName 1.2→1.3.
+- CI: decode keystore from Secrets → `assembleDebug` (preserved) →
+  `assembleRelease` (signed) → `apksigner verify --print-certs` →
+  upload artifact + publish versioned release asset.
+- Root cause this fixes: every CI debug APK previously had a different
+  ephemeral debug signer, so updates always failed with
+  "App not installed" unless the old app was uninstalled first.
+  Users must uninstall any older debug-signed build ONCE; releases
+  from this milestone onward update in place.
+
+Pending:
+- Confirm CI run is green and its signer fingerprint equals the local
+  release fingerprint (appended after push).
+- On-phone install/update test by the user (device-untested label
+  remains until then).
+
+## Previous milestones (see Zoya-Progress.md for detail)
+
+- JARVIS J1–J4: YouTube playback bridge (Hindi/Hinglish), WhatsApp
+  prefill-send with confirmation, direct ACTION_CALL calls,
+  Jarvis/Neelima modes + Neelima voice priority.
+- Advanced A1–A4: architecture doc, Master Agent registries/routing,
+  memory v2 + tasks + outcomes loop, multi-result research, text files.
+- Continuation B1–B5: streaming responses, vision, ZIP/DOCX/XLSX/
+  PDF-basic parsers, Android Calendar, JS coding sandbox,
+  notifications, duplicate-call guard.
+- Still pending across milestones: on-device verification of voice/
+  YouTube/WhatsApp/call/calendar/notification/sandbox/vision/file
+  flows; Gemini/OpenAI live calls with the user's own key; Khushi or
+  other external TTS comparison (no endpoint/pricing available);
+  scanned/complex/encrypted document parsers + dedicated OCR;
+  full-project coding workspace; encrypted-at-rest activation
+  (key-recovery UX decision); smart-home; backend key proxy.

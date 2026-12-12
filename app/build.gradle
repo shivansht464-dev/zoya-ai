@@ -1,0 +1,79 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.zoya.ai'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.zoya.ai'
+        minSdk 24
+        targetSdk 35
+        versionCode 8
+        versionName '1.6'
+        // Built-in Khushi voice token, injected by CI from the GitHub secret
+        // KHUSHI_APP_TOKEN. Never committed; empty when the secret is absent.
+        def khushiToken = (System.getenv('KHUSHI_APP_TOKEN') ?: '').trim().replace('\\', '').replace('"', '')
+        buildConfigField 'String', 'KHUSHI_TOKEN', "\"${khushiToken}\""
+
+    }
+
+    // Permanent release signing: credentials come ONLY from environment
+    // variables (GitHub Actions Secrets in CI, ~/zoya-signing locally).
+    // Never commit a keystore or passwords. Without RELEASE_KEYSTORE_PATH
+    // the release build stays unsigned (local only); debug builds are
+    // unaffected and keep working with the default debug key.
+    signingConfigs {
+        release {
+            def keystorePath = System.getenv('RELEASE_KEYSTORE_PATH')
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('RELEASE_STORE_PASSWORD') ?: ''
+                keyAlias System.getenv('RELEASE_KEY_ALIAS') ?: 'zoya-release'
+                keyPassword System.getenv('RELEASE_KEY_PASSWORD') ?: (System.getenv('RELEASE_STORE_PASSWORD') ?: '')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+if (!System.getenv('RELEASE_KEYSTORE_PATH')) {
+    logger.warn('RELEASE_KEYSTORE_PATH not set: release APK will be UNSIGNED locally. CI sets it from GitHub Secrets (stable signer).')
+}
+
+// Single source of truth: the web app lives at the repository root.
+// Copy root web files into the Android assets before every build so the
+// packaged APK can never silently contain a stale copy. Edit root files
+// only, then run: python3 scripts/sync-android-assets.py
+tasks.register('syncWebAssets', Copy) {
+    from(rootProject.file('index.html'), rootProject.file('sw.js'),
+         rootProject.file('manifest.json'), rootProject.file('icon.svg'))
+    into(layout.projectDirectory.dir('src/main/assets'))
+    outputs.upToDateWhen { false }
+}
+tasks.named('preBuild') { dependsOn('syncWebAssets') }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    testImplementation 'junit:junit:4.13.2'
+}
