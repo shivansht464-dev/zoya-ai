@@ -1015,7 +1015,7 @@ class MainActivity : Activity() {
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         textToSpeech = null
-        mainHandler.removeCallbacks(whatsAppTimeout)
+        mainHandler.removeCallbacksAndMessages(null)
         khushiVoice?.shutdown()
         khushiVoice = null
         super.onDestroy()
