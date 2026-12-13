@@ -1,0 +1,195 @@
+package com.zoya.ai
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.util.Log
+import android.widget.Toast
+
+/**
+ * Keeps listening while the user is in other apps (started from Zoya, shows
+ * a notification with Stop). Screen commands go to ZoyaScreenService;
+ * anything else is ignored, so normal talk or a playing song does nothing.
+ */
+class ZoyaListenService : Service() {
+
+    companion object {
+        private const val TAG = "ZoyaListen"
+        private const val CHANNEL = "zoya_screen_control"
+        private const val NOTIF_ID = 4107
+        const val ACTION_STOP = "com.zoya.ai.STOP_LISTEN"
+        @Volatile var running = false
+            private set
+
+        fun start(context: Context) {
+            val i = Intent(context, ZoyaListenService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i) else context.startService(i)
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, ZoyaListenService::class.java))
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var stopped = false
+    private var failures = 0
+    private val listenRunnable = Runnable { listen() }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        startInForeground()
+        if (!running) {
+            running = true
+            stopped = false
+            ZoyaScreenService.instance?.setGlow(true)
+            main.post(listenRunnable)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startInForeground() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Zoya screen control", NotificationManager.IMPORTANCE_LOW))
+        }
+        val stopPi = PendingIntent.getService(
+            this, 1, Intent(this, ZoyaListenService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val openPi = PendingIntent.getActivity(
+            this, 2, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
+        val n = b.setContentTitle("Zoya sun rahi hai")
+            .setContentText("Bolo: neeche scroll karo, ___ par click karo, peeche jao")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .setContentIntent(openPi)
+            .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(NOTIF_ID, n)
+        }
+    }
+
+    private fun listen() {
+        if (stopped) return
+        try {
+            if (recognizer == null) {
+                if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                    toast("Is phone par voice recognition nahi mila"); stopSelf(); return
+                }
+                recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { it.setRecognitionListener(listener) }
+            }
+            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            recognizer?.startListening(i)
+        } catch (e: Exception) {
+            Log.e(TAG, "listen failed: ${e.message}")
+            restart(1500)
+        }
+    }
+
+    private fun restart(delayMs: Long) {
+        if (stopped) return
+        main.removeCallbacks(listenRunnable)
+        main.postDelayed(listenRunnable, delayMs)
+    }
+
+    private val listener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) { }
+        override fun onBeginningOfSpeech() { }
+        override fun onRmsChanged(rmsdB: Float) { }
+        override fun onBufferReceived(buffer: ByteArray?) { }
+        override fun onEndOfSpeech() { }
+        override fun onPartialResults(partialResults: Bundle?) { }
+        override fun onEvent(eventType: Int, params: Bundle?) { }
+
+        override fun onError(error: Int) {
+            // No match / silence / timeout are normal: listen again.
+            failures = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 0 else failures + 1
+            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                toast("Mic permission chahiye, Zoya kholkar allow karein"); stopSelf(); return
+            }
+            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || failures > 3) {
+                try { recognizer?.destroy() } catch (_: Exception) { }
+                recognizer = null
+            }
+            restart(if (failures > 3) 3000 else 400)
+        }
+
+        override fun onResults(results: Bundle?) {
+            val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+            failures = 0
+            val cmd = texts.asSequence().mapNotNull { ScreenCommand.parse(it) }.firstOrNull()
+            Log.i(TAG, "heard=$texts cmd=$cmd")
+            if (cmd != null) handle(cmd)
+            restart(if (cmd != null) 700 else 250)
+        }
+    }
+
+    private fun handle(cmd: ScreenCommand) {
+        when (cmd) {
+            is ScreenCommand.Stop -> { toast("Zoya ne sunna band kiya"); stopSelf() }
+            is ScreenCommand.OpenApp -> {
+                val ok = AppLauncher.open(this, cmd.name)
+                toast(if (ok) "${cmd.name} khol rahi hoon" else "${cmd.name} app nahi mila")
+            }
+            else -> {
+                val svc = ZoyaScreenService.instance
+                if (svc == null) { toast("Settings > Accessibility mein Zoya Screen Control ON karein"); return }
+                svc.execute(cmd) { ok, msg -> if (!ok) toast(msg) else Log.i(TAG, msg) }
+            }
+        }
+    }
+
+    private fun toast(msg: String) = main.post { Toast.makeText(this, "Zoya: $msg", Toast.LENGTH_SHORT).show() }
+
+    override fun onDestroy() {
+        stopped = true
+        running = false
+        main.removeCallbacks(listenRunnable)
+        try { recognizer?.destroy() } catch (_: Exception) { }
+        recognizer = null
+        ZoyaScreenService.instance?.setGlow(false)
+        super.onDestroy()
+    }
+}
+
+/** Opens an installed app by its name ("chrome", "instagram"). */
+object AppLauncher {
+    fun open(context: Context, name: String): Boolean {
+        val want = name.lowercase().trim()
+        val pm = context.packageManager
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = try { pm.queryIntentActivities(main, 0) } catch (_: Exception) { emptyList() }
+        val best = apps.map { it to ScreenMatch.score(it.loadLabel(pm).toString(), want) }
+            .filter { it.second > 0 }.maxByOrNull { it.second }?.first ?: return false
+        val launch = pm.getLaunchIntentForPackage(best.activityInfo.packageName) ?: return false
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try { context.startActivity(launch); true } catch (_: Exception) { false }
+    }
+}

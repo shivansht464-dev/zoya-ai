@@ -298,13 +298,23 @@
         </div>
         <div class="rounded-xl border border-pink-400/25 bg-pink-500/5 p-3">
           <label class="block text-xs font-semibold text-pink-200 mb-1" for="setKhushiToken">Khushi natural female voice</label>
-          <p class="text-[11px] text-slate-400 mb-2">Apne Khushi Warm Voice server ka app token ek baar daalein. Token sirf is phone par save hota hai. Token na ho ya internet na ho to phone ki awaaz chalegi.</p>
+          <p class="text-[11px] text-slate-400 mb-2">Token app mein pehle se hota hai. Naya token mile tabhi yahan daalein. Internet na ho to phone ki awaaz chalegi.</p>
           <input id="setKhushiToken" type="password" autocomplete="off" placeholder="Khushi app token paste karein..." class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-pink-400 focus:outline-none" />
           <div class="flex gap-2 mt-2">
             <button id="saveKhushiTokenBtn" type="button" class="px-3 py-2 rounded-lg bg-pink-400/20 border border-pink-400/40 text-pink-100 text-xs font-semibold">Save &amp; check</button>
             <button id="clearKhushiTokenBtn" type="button" class="px-3 py-2 rounded-lg bg-slate-700/40 border border-slate-500/30 text-slate-300 text-xs">Hatao</button>
           </div>
           <p id="khushiVoiceStatus" class="text-[11px] text-slate-400 mt-1">Natural voice sirf Android app (APK) mein chalti hai.</p>
+        </div>
+        <div class="rounded-xl border border-cyan-400/25 bg-cyan-500/5 p-3">
+          <p class="text-xs font-semibold text-cyan-200 mb-1">Screen control (bolkar scroll / click)</p>
+          <p class="text-[11px] text-slate-400 mb-2">ON karne ke baad Zoya doosre apps mein bhi sunegi. Bolo: "neeche scroll karo", "Wikipedia par click karo", "pehle video par click karo", "peeche jao", "hello likho", "band karo".</p>
+          <div class="flex gap-2 flex-wrap">
+            <button id="screenAccessBtn" type="button" class="px-3 py-2 rounded-lg bg-slate-700/40 border border-slate-500/30 text-slate-200 text-xs">1. Accessibility ON karo</button>
+            <button id="screenStartBtn" type="button" class="px-3 py-2 rounded-lg bg-cyan-400/20 border border-cyan-400/40 text-cyan-100 text-xs font-semibold">2. Screen control shuru</button>
+            <button id="screenStopBtn" type="button" class="px-3 py-2 rounded-lg bg-slate-700/40 border border-slate-500/30 text-slate-300 text-xs">Band karo</button>
+          </div>
+          <p id="screenControlStatus" class="text-[11px] text-slate-400 mt-1">Screen control sirf Android app (APK) mein chalta hai.</p>
         </div>
         <div class="flex items-center justify-between pt-1">
           <div>
@@ -1324,6 +1334,14 @@
         return null;
       }
 
+      function parseScreenControlCommand(rawText) {
+        const s = normalizeVoiceCommand(rawText).toLowerCase()
+          .replace(/स्क्रीन/gu, 'screen').replace(/कंट्रोल/gu, 'control').replace(/चालू/gu, 'chalu').replace(/बंद/gu, 'band');
+        if (/^(?:zoya\s+)?(?:screen|phone)\s+control\s+(?:chalu|on|start|shuru)(?:\s+(?:karo|kar do|kardo))?$/.test(s)) return 'on';
+        if (/^(?:zoya\s+)?(?:screen|phone)\s+control\s+(?:band|off|stop)(?:\s+(?:karo|kar do|kardo))?$/.test(s)) return 'off';
+        return null;
+      }
+
       function cleanYoutubeQuery(query) {
         return String(query || '')
           .trim()
@@ -1971,6 +1989,23 @@
         // SOS is activated only by an explicit command to avoid false alarms in ordinary conversation.
         if (/^(sos|start sos|emergency alert)$/i.test(lower)) {
           triggerSos();
+          return { handled: true, skipAdd: true };
+        }
+
+        // Screen control: Zoya keeps listening in other apps and scrolls /
+        // clicks / goes back by voice (needs Accessibility, APK only).
+        const screenCmd = parseScreenControlCommand(raw);
+        if (screenCmd) {
+          const native = window.ZoyaNativeVoice;
+          if (!native || typeof native.startScreenControl !== 'function') {
+            return { handled: true, reply: 'Screen control sirf Zoya ke Android app mein chalta hai.', badge: 'Screen Control' };
+          }
+          window.onZoyaScreenResult = (ok, message) => {
+            addMessage(message, false, ok ? 'Screen Control' : 'Screen Control Error');
+            refreshScreenControlStatus();
+          };
+          try { screenCmd === 'on' ? native.startScreenControl() : native.stopScreenControl(); }
+          catch (e) { console.error('[ZoyaScreen] bridge error:', e); showToast('Screen control service error'); }
           return { handled: true, skipAdd: true };
         }
 
@@ -2728,8 +2763,40 @@ Optionally append ONE tag at the end if needed:
           try { native && native.clearKhushiToken && native.clearKhushiToken(); } catch (e) {}
           refresh();
         });
-        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refresh(); refreshScreenControlStatus(); } });
         refresh();
+        const screenResult = (ok, message) => { showToast(message); refreshScreenControlStatus(); };
+        const accessBtn = document.getElementById('screenAccessBtn');
+        if (accessBtn) accessBtn.addEventListener('click', () => {
+          if (!native || typeof native.openAccessibilitySettings !== 'function') { showToast('Sirf Android app mein chalta hai.'); return; }
+          showToast("List mein 'Zoya Screen Control' dhoondh kar ON karein");
+          native.openAccessibilitySettings();
+        });
+        const startBtn = document.getElementById('screenStartBtn');
+        if (startBtn) startBtn.addEventListener('click', () => {
+          if (!native || typeof native.startScreenControl !== 'function') { showToast('Sirf Android app mein chalta hai.'); return; }
+          window.onZoyaScreenResult = screenResult;
+          native.startScreenControl();
+        });
+        const stopBtn = document.getElementById('screenStopBtn');
+        if (stopBtn) stopBtn.addEventListener('click', () => {
+          if (!native || typeof native.stopScreenControl !== 'function') return;
+          window.onZoyaScreenResult = screenResult;
+          native.stopScreenControl();
+        });
+        refreshScreenControlStatus();
+      }
+
+      function refreshScreenControlStatus() {
+        const el = document.getElementById('screenControlStatus');
+        const native = window.ZoyaNativeVoice;
+        if (!el || !native || typeof native.screenControlStatus !== 'function') return;
+        try {
+          const st = JSON.parse(native.screenControlStatus());
+          el.textContent = !st.accessibility
+            ? "Accessibility OFF hai: pehla button dabao aur 'Zoya Screen Control' ON karo."
+            : (st.listening ? '✅ Screen control ON hai, Zoya sun rahi hai.' : 'Accessibility ON hai. Ab "Screen control shuru" dabao.');
+        } catch (e) { /* ignore */ }
       }
 
       async function handleCommand(rawText) {

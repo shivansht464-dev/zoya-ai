@@ -7,6 +7,19 @@ pushed, built, and its tested APK uploaded to GitHub Releases
 download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
+## 1.7 (code 9): Voice screen control
+
+- New Accessibility service "Zoya Screen Control" plus a background
+  listening service (microphone foreground service with a Stop
+  notification). Say "screen control chalu karo" (or use Settings), then in
+  any app: "neeche/upar scroll karo", "<text> par click karo", "pehle video
+  par click karo", "peeche jao", "home jao", "<text> likho",
+  "<text> search karo", "<app> kholo", "band karo".
+- Glowing screen edge while Zoya is listening.
+- The user chose this knowing Play Protect warns on install of apps with an
+  Accessibility service.
+- Device status: NOT YET TESTED on a physical phone.
+
 ## 1.6 (code 8): Khushi voice token built in
 
 - The Khushi natural voice token is built into the APK by CI from the

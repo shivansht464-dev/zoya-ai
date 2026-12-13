@@ -66,6 +66,7 @@ class MainActivity : Activity() {
     private var pendingContactQuery: String? = null
     private var pendingContactRequestId: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val screenPermissionRequest = 4109
 
     private data class SpeechRequest(
         val text: String,
@@ -273,6 +274,14 @@ class MainActivity : Activity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == screenPermissionRequest) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                startScreenControlNow()
+            } else {
+                screenResult(false, "Mic permission ke bina screen control nahi chal sakta")
+            }
+            return
+        }
         if (requestCode == contactsPermissionRequest) {
             val query = pendingContactQuery
             val reqId = pendingContactRequestId.orEmpty()
@@ -657,6 +666,43 @@ class MainActivity : Activity() {
             runOnUiThread { launchWhatsApp(phone.orEmpty(), message?.trim().orEmpty()) }
         }
 
+        // ===== Screen control (Accessibility + background listening) =====
+        @JavascriptInterface
+        fun screenControlStatus(): String = JSONObject()
+            .put("accessibility", ZoyaScreenService.isEnabled(this@MainActivity))
+            .put("listening", ZoyaListenService.running)
+            .toString()
+
+        @JavascriptInterface
+        fun openAccessibilitySettings() {
+            runOnUiThread { openAccessibilityScreen() }
+        }
+
+        @JavascriptInterface
+        fun startScreenControl() {
+            runOnUiThread {
+                if (!ZoyaScreenService.isEnabled(this@MainActivity)) {
+                    screenResult(false, "Pehle Accessibility mein 'Zoya Screen Control' ON karo, phir wapas aakar dobara bolo")
+                    openAccessibilityScreen()
+                    return@runOnUiThread
+                }
+                val needed = mutableListOf<String>()
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.RECORD_AUDIO)
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.POST_NOTIFICATIONS)
+                if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), screenPermissionRequest)
+                else startScreenControlNow()
+            }
+        }
+
+        @JavascriptInterface
+        fun stopScreenControl() {
+            runOnUiThread {
+                ZoyaListenService.stop(this@MainActivity)
+                screenResult(true, "Screen control band kar diya")
+            }
+        }
+
         // ===== Natural voice (Khushi Warm Voice server) =====
         @JavascriptInterface
         fun setKhushiToken(token: String?) {
@@ -674,6 +720,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun startListening(language: String?) {
             runOnUiThread {
+                if (ZoyaListenService.running) ZoyaListenService.stop(this@MainActivity)
                 // The native recognizer path must request RECORD_AUDIO itself;
                 // the WebChromeClient permission flow only covers web content
                 // and is bypassed when this bridge is used.
@@ -760,6 +807,31 @@ class MainActivity : Activity() {
             if (message.isEmpty()) "WhatsApp chat khul gayi"
             else "Message likh diya hai, bas Send dabao"
         )
+    }
+
+    private fun openAccessibilityScreen() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Log.e("ZoyaScreen", "accessibility settings failed: ${e.message}")
+        }
+    }
+
+    private fun startScreenControlNow() {
+        try { speechRecognizer?.cancel() } catch (_: Exception) { }
+        try {
+            ZoyaListenService.start(this)
+        } catch (e: Exception) {
+            Log.e("ZoyaScreen", "listen service failed: ${e.message}")
+            screenResult(false, "Screen control shuru nahi ho paya")
+            return
+        }
+        screenResult(true, "Screen control ON. Ab kisi bhi app mein bolo: neeche scroll karo, ___ par click karo, peeche jao. Band karne ke liye: band karo")
+        mainHandler.postDelayed({ moveTaskToBack(true) }, 2500)
+    }
+
+    private fun screenResult(ok: Boolean, message: String) {
+        evalJs("window.onZoyaScreenResult && window.onZoyaScreenResult($ok, ${JSONObject.quote(message)})")
     }
 
     override fun onResume() {

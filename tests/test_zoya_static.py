@@ -605,10 +605,16 @@ console.log('agent-ok');
         self.assertIn("fun findContacts(", KOTLIN)
         self.assertIn("android.permission.READ_CONTACTS", MANIFEST)
         self.assertIn('android:launchMode="singleTask"', MANIFEST)
-        # No Accessibility service: Play Protect blocks sideloaded apps that
-        # declare one, and Zoya must install without turning Play Protect off.
-        self.assertNotIn("BIND_ACCESSIBILITY_SERVICE", MANIFEST)
-        self.assertNotIn("ZoyaAccessibilityService", KOTLIN)
+        # Screen control (user chose it, accepting the Play Protect warning):
+        # one Accessibility service that only acts on spoken commands, plus a
+        # microphone foreground service for listening in other apps.
+        self.assertIn("BIND_ACCESSIBILITY_SERVICE", MANIFEST)
+        self.assertIn(".ZoyaScreenService", MANIFEST)
+        self.assertIn('android:foregroundServiceType="microphone"', MANIFEST)
+        self.assertIn("FOREGROUND_SERVICE_MICROPHONE", MANIFEST)
+        self.assertTrue((ROOT / "app/src/main/res/xml/zoya_screen_service.xml").exists())
+        self.assertIn("fun startScreenControl(", KOTLIN)
+        self.assertIn("parseScreenControlCommand(raw)", INDEX)
         self.assertFalse((ROOT / "app/src/main/java/com/zoya/ai/ZoyaAccessibilityService.kt").exists())
         for perm in ("RECEIVE_SMS", "READ_SMS", "BIND_NOTIFICATION_LISTENER_SERVICE"):
             self.assertNotIn(perm, MANIFEST)
