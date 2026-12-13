@@ -117,6 +117,23 @@ class ZoyaScreenService : AccessibilityService() {
         }
     }
 
+    /** Visible text of the app on screen, only when the user asks about it. */
+    fun screenText(): String {
+        val root = rootInActiveWindow ?: return ""
+        val pkg = root.packageName?.toString().orEmpty()
+        val appName = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) { pkg }
+        val lines = mutableListOf<String>()
+        walk(root) { n ->
+            if (!n.isVisibleToUser) return@walk
+            val t = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").trim()
+            if (t.isNotEmpty() && t.length < 400 && lines.lastOrNull() != t) lines.add(t)
+        }
+        val body = lines.joinToString("\n")
+        return "App: $appName\n" + if (body.length > 3500) body.take(3500) else body
+    }
+
     // ----- scroll -----
     private fun scroll(dir: ScreenCommand.Dir, cb: (Boolean, String) -> Unit) {
         val label = when (dir) {

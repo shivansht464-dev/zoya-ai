@@ -33,6 +33,8 @@ class ZoyaListenService : Service() {
         const val ACTION_STOP = "com.zoya.ai.STOP_LISTEN"
         @Volatile var running = false
             private set
+        /** While Zoya is speaking, don't listen (she would hear herself). */
+        @Volatile var muteUntil = 0L
 
         fun start(context: Context) {
             val i = Intent(context, ZoyaListenService::class.java)
@@ -48,6 +50,7 @@ class ZoyaListenService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private var stopped = false
     private var failures = 0
+    private var lastHeard = ""
     private val listenRunnable = Runnable { listen() }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -94,6 +97,8 @@ class ZoyaListenService : Service() {
 
     private fun listen() {
         if (stopped) return
+        val wait = muteUntil - System.currentTimeMillis()
+        if (wait > 0) { restart(minOf(wait, 2000L) + 100); return }
         try {
             if (recognizer == null) {
                 if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -143,16 +148,35 @@ class ZoyaListenService : Service() {
 
         override fun onResults(results: Bundle?) {
             val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+            lastHeard = texts.firstOrNull().orEmpty().replace(wakeWord, " ").trim()
             failures = 0
             val cmd = texts.asSequence().mapNotNull { ScreenCommand.parse(it) }.firstOrNull()
             Log.i(TAG, "heard=$texts cmd=$cmd")
             if (cmd != null) handle(cmd)
+            else texts.firstOrNull { wakeWord.containsMatchIn(it) }?.let { askZoya(it.replace(wakeWord, " ").trim(), false) }
             restart(if (cmd != null) 700 else 250)
+        }
+    }
+
+    // "Zoya, Rahul ko call karo" from inside any app goes to the full assistant.
+    private val wakeWord = Regex("^\\s*(?:hey\\s+|ok\\s+|hi\\s+)?(?:zoya|joya|जोया|ज़ोया|ज़ोया)[\\s,।]*", RegexOption.IGNORE_CASE)
+
+    private fun askZoya(question: String, withScreen: Boolean) {
+        if (question.isBlank()) return
+        val screen = if (withScreen) ZoyaScreenService.instance?.screenText().orEmpty() else ""
+        muteUntil = System.currentTimeMillis() + 15000
+        if (!MainActivity.askFromBackground(question, screen)) {
+            muteUntil = 0
+            toast("Zoya app band hai, ek baar Zoya kholo")
         }
     }
 
     private fun handle(cmd: ScreenCommand) {
         when (cmd) {
+            is ScreenCommand.ReadScreen -> {
+                if (ZoyaScreenService.instance == null) toast("Settings > Accessibility mein Zoya Screen Control ON karein")
+                else askZoya(lastHeard.ifBlank { "Screen par kya hai?" }, true)
+            }
             is ScreenCommand.Stop -> { toast("Zoya ne sunna band kiya"); stopSelf() }
             is ScreenCommand.OpenApp -> {
                 val ok = AppLauncher.open(this, cmd.name)

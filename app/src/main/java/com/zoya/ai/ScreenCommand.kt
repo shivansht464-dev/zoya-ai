@@ -18,6 +18,8 @@ sealed class ScreenCommand {
     object Home : ScreenCommand()
     object Recents : ScreenCommand()
     object Stop : ScreenCommand()
+    /** "screen par kya hai", "kiska message khula hai", "ye padho" */
+    object ReadScreen : ScreenCommand()
 
     companion object {
         private val devanagari = listOf(
@@ -32,15 +34,25 @@ sealed class ScreenCommand {
             "तीसरे" to "teesre", "तीसरा" to "teesra", "चौथे" to "chauthe", "चौथा" to "chautha",
             "वाले" to "wale", "वाला" to "wala", "वीडियो" to "video", "रिजल्ट" to "result",
             "ज़ोया" to "zoya", "जोया" to "zoya", "प्लीज" to "please", "और" to "aur", "थोड़ा" to "thoda",
-            "स्टॉप" to "stop", "रीसेंट" to "recent", "स्क्रीन" to "screen"
+            "स्टॉप" to "stop", "रीसेंट" to "recent", "स्क्रीन" to "screen",
+            "किसका" to "kiska", "किसकी" to "kiski", "मैसेज" to "message", "खुला" to "khula", "खुली" to "khuli",
+            "क्या" to "kya", "लिखा" to "likha", "पढ़ो" to "padho", "पढ़ कर" to "padh kar", "सुनाओ" to "sunao",
+            "मेरे" to "mere", "सामने" to "saamne", "ये" to "ye", "यह" to "ye", "है" to "hai", "चैट" to "chat",
+            "व्हाट्सएप" to "whatsapp", "व्हाट्सऐप" to "whatsapp", "यूट्यूब" to "youtube", "इंस्टाग्राम" to "instagram",
+            "फेसबुक" to "facebook", "क्रोम" to "chrome", "कैमरा" to "camera", "गैलरी" to "gallery",
+            "सेटिंग्स" to "settings", "सेटिंग" to "settings", "प्ले स्टोर" to "play store", "मैप्स" to "maps",
+            "मैप" to "maps", "टेलीग्राम" to "telegram", "जीमेल" to "gmail", "कैलकुलेटर" to "calculator",
+            "फोन" to "phone", "फ़ोन" to "phone", "स्नैपचैट" to "snapchat", "स्पॉटिफाई" to "spotify",
+            "खोल दो" to "kholo", "खोलो" to "kholo", "खोलोगे" to "kholo", "खोल" to "khol", "पढ़" to "padh", "पढ" to "padh"
         )
 
         fun normalize(raw: String): String {
             var t = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase().trim()
-            for ((k, v) in devanagari) t = t.replace(k, v)
+            for ((k, v) in devanagari) t = t.replace(Normalizer.normalize(k, Normalizer.Form.NFKC), v)
             t = t.replace(Regex("[।,!?.]+"), " ").replace(Regex("\\s+"), " ").trim()
             t = t.replace(Regex("^(hey |ok |hi )?zoya\\s+"), "")
                 .replace(Regex("\\s*please$"), "").replace(Regex("^please\\s*"), "").trim()
+            t = t.replace(Regex("\\b(?:open karoge|open kar doge|open kardo|open kar do|open kar dijiye|open karo na|khol do|khol dijiye|khologe|khol dena)$"), "kholo")
             return t
         }
 
@@ -63,6 +75,8 @@ sealed class ScreenCommand {
             if (Regex("^(?:go\\s+)?home(?:\\s+screen)?(?:\\s+par)?$DO$").matches(s)) return Home
             if (Regex("^recent(?:s| apps)?$DO$").matches(s)) return Recents
 
+            if (Regex("(?:screen|scrin)\\s+(?:par|pe|mein|me)\\s+kya|kiska message|kiski chat|kiska chat|kya likha hai|^(?:ye|screen)\\s+(?:padho|padh kar sunao)$|^padh kar sunao$|^screen padho$").containsMatchIn(s)) return ReadScreen
+
             // Scroll: "neeche scroll karo", "scroll down", "aur neeche", "upar jao"
             if (s.contains("scroll") || Regex("^(?:aur\\s+|thoda\\s+)*(?:neeche|upar)$DO$").matches(s)) {
                 val dir = when {
@@ -71,7 +85,7 @@ sealed class ScreenCommand {
                     Regex("\\b(right|daaye|daye)\\b").containsMatchIn(s) -> Dir.RIGHT
                     else -> Dir.DOWN
                 }
-                if (Regex("^(?:aur\\s+|thoda\\s+)*(?:(?:neeche|upar|up|down|left|right)\\s+)?scroll(?:\\s+(?:neeche|upar|up|down|left|right))?$DO$").matches(s) ||
+                if (s.split(" ").size <= 6 ||
                     Regex("^(?:aur\\s+|thoda\\s+)*(?:neeche|upar)$DO$").matches(s)) return Scroll(dir)
             }
 

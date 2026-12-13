@@ -35,6 +35,17 @@ class ScreenCommandTest {
         assertEquals(ScreenCommand.OpenApp("chrome"), p("Chrome kholo"))
     }
 
+    @Test fun looseScrollAndAppsAndReading() {
+        assertEquals(ScreenCommand.Scroll(ScreenCommand.Dir.DOWN), p("थोड़ा स्क्रोल karo नीचे"))
+        assertEquals(ScreenCommand.Back, p("बैक karo"))
+        assertEquals(ScreenCommand.OpenApp("whatsapp"), p("व्हाट्सएप open karoge"))
+        assertEquals(ScreenCommand.OpenApp("whatsapp"), p("व्हाट्सएप खोलो"))
+        assertEquals(ScreenCommand.OpenApp("settings"), p("settings khol do"))
+        assertEquals(ScreenCommand.ReadScreen, p("मेरे सामने किसका मैसेज खुला है"))
+        assertEquals(ScreenCommand.ReadScreen, p("screen par kya hai"))
+        assertEquals(ScreenCommand.ReadScreen, p("ये पढ़ कर सुनाओ"))
+    }
+
     @Test fun ignoresNormalTalk() {
         assertNull(p("aaj mausam kaisa hai"))
         assertNull(p(""))

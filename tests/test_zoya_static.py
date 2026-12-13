@@ -615,6 +615,12 @@ console.log('agent-ok');
         self.assertTrue((ROOT / "app/src/main/res/xml/zoya_screen_service.xml").exists())
         self.assertIn("fun startScreenControl(", KOTLIN)
         self.assertIn("parseScreenControlCommand(raw)", INDEX)
+        # In-chat phone control, screen reading, edge-to-edge insets.
+        self.assertIn("fun screenCommand(", KOTLIN)
+        self.assertIn("ZoyaNativeVoice.screenCommand(raw)", INDEX)
+        self.assertIn("window.onZoyaBackgroundAsk", INDEX)
+        self.assertIn("fun askFromBackground(", KOTLIN)
+        self.assertIn("setOnApplyWindowInsetsListener", KOTLIN)
         self.assertFalse((ROOT / "app/src/main/java/com/zoya/ai/ZoyaAccessibilityService.kt").exists())
         for perm in ("RECEIVE_SMS", "READ_SMS", "BIND_NOTIFICATION_LISTENER_SERVICE"):
             self.assertNotIn(perm, MANIFEST)

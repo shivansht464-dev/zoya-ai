@@ -7,6 +7,23 @@ pushed, built, and its tested APK uploaded to GitHub Releases
 download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
+## 1.8 (code 10): Whole-phone voice control
+
+- Phone commands typed or spoken inside Zoya now act instead of going to
+  the AI: "back karo", "thoda scroll karo neeche", "X par click karo",
+  "pehle video par click karo", "WhatsApp kholo"/"व्हाट्सएप open karoge".
+  Zoya steps back to the previous app and does it there, and keeps
+  listening.
+- Opening any app by voice starts background listening automatically when
+  Screen Control is ON.
+- "Zoya, kiska message khula hai" / "screen par kya hai" in any app: Zoya
+  reads the visible text of that screen (only when asked) and answers.
+- "Zoya <anything>" from another app goes to the full assistant.
+- Zoya stops listening while she is speaking.
+- AI no longer says it cannot open apps.
+- Header no longer hides under the status bar (Android 15 edge-to-edge).
+- Device status: NOT YET TESTED on a physical phone.
+
 ## 1.7 (code 9): Voice screen control
 
 - New Accessibility service "Zoya Screen Control" plus a background

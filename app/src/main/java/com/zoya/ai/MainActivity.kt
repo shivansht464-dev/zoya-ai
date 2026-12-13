@@ -76,8 +76,20 @@ class MainActivity : Activity() {
         val rate: Float
     )
 
+    companion object {
+        @Volatile private var current: MainActivity? = null
+
+        /** Background listener -> full assistant (WebView keeps running). */
+        fun askFromBackground(question: String, screenText: String): Boolean {
+            val a = current ?: return false
+            a.evalJs("window.onZoyaBackgroundAsk && window.onZoyaBackgroundAsk(${JSONObject.quote(question)}, ${JSONObject.quote(screenText)})")
+            return true
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        current = this
         window.statusBarColor = android.graphics.Color.rgb(6, 11, 20)
         window.navigationBarColor = android.graphics.Color.rgb(6, 11, 20)
 
@@ -87,6 +99,15 @@ class MainActivity : Activity() {
 
         webView = WebView(this)
         setContentView(webView)
+        // Android 15 draws apps edge-to-edge: keep the header below the
+        // status bar and the input above the navigation bar / keyboard.
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            webView.setOnApplyWindowInsetsListener { v, insets ->
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+        }
 
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
@@ -465,6 +486,7 @@ class MainActivity : Activity() {
                         evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(false, ${JSONObject.quote("$requested app installed nahi hai ya launch nahi ho sakta")})")
                     } else {
                         startActivity(launchIntent)
+                        autoStartListening()
                         Log.i("ZoyaAction", "openApp launched '$requested' package=${launchIntent.component?.packageName}")
                         evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(true, ${JSONObject.quote("$requested open ho gaya")})")
                     }
@@ -695,6 +717,51 @@ class MainActivity : Activity() {
             }
         }
 
+        /** Phone-control commands typed/spoken inside Zoya ("back karo",
+         *  "neeche scroll karo", "WhatsApp kholo"). Returns {handled, ok, message}. */
+        @JavascriptInterface
+        fun screenCommand(text: String?): String {
+            val cmd = ScreenCommand.parse(text) ?: return "{\"handled\":false}"
+            fun out(ok: Boolean, msg: String) = JSONObject().put("handled", true).put("ok", ok).put("message", msg).toString()
+            when (cmd) {
+                // Writing/searching inside Zoya is normal chat ("ek kavita likho").
+                is ScreenCommand.Type, is ScreenCommand.Search -> return "{\"handled\":false}"
+                is ScreenCommand.Stop -> {
+                    if (!ZoyaListenService.running) return "{\"handled\":false}"
+                    runOnUiThread { ZoyaListenService.stop(this@MainActivity) }
+                    return out(true, "Screen control band kar diya")
+                }
+                is ScreenCommand.OpenApp -> {
+                    val ok = AppLauncher.open(this@MainActivity, cmd.name)
+                    if (ok) runOnUiThread { autoStartListening() }
+                    return out(ok, if (ok) "${cmd.name} khol rahi hoon" else "${cmd.name} naam ka app phone mein nahi mila")
+                }
+                else -> {}
+            }
+            if (!ZoyaScreenService.isEnabled(this@MainActivity)) {
+                runOnUiThread { openAccessibilityScreen() }
+                return out(false, "Ye karne ke liye Accessibility mein 'Zoya Screen Control' ON karo. Settings khol rahi hoon.")
+            }
+            if (cmd is ScreenCommand.ReadScreen) {
+                return out(true, "Abhi aap Zoya mein ho. Jis app ki screen dekhni hai wahan jao aur bolo: \"Zoya, screen par kya hai\" ya \"kiska message khula hai\".")
+            }
+            runOnUiThread {
+                autoStartListening()
+                moveTaskToBack(true)
+                mainHandler.postDelayed({
+                    val svc = ZoyaScreenService.instance
+                    if (svc == null) toastNative("Zoya Screen Control abhi connect nahi hua, dobara try karo")
+                    else svc.execute(cmd) { ok, msg -> if (!ok) toastNative(msg) }
+                }, 900)
+            }
+            return out(true, "Theek hai, pichhli screen par kar rahi hoon. Ab wahin bolte raho.")
+        }
+
+        @JavascriptInterface
+        fun listenPause(ms: Int) {
+            ZoyaListenService.muteUntil = System.currentTimeMillis() + ms.coerceIn(0, 60000)
+        }
+
         @JavascriptInterface
         fun stopScreenControl() {
             runOnUiThread {
@@ -828,6 +895,19 @@ class MainActivity : Activity() {
         }
         screenResult(true, "Screen control ON. Ab kisi bhi app mein bolo: neeche scroll karo, ___ par click karo, peeche jao. Band karne ke liye: band karo")
         mainHandler.postDelayed({ moveTaskToBack(true) }, 2500)
+    }
+
+    /** Start background listening without moving Zoya away (Accessibility ON + mic allowed). */
+    private fun autoStartListening() {
+        if (ZoyaListenService.running) return
+        if (!ZoyaScreenService.isEnabled(this)) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        try { speechRecognizer?.cancel() } catch (_: Exception) { }
+        try { ZoyaListenService.start(this) } catch (e: Exception) { Log.e("ZoyaScreen", "auto listen failed: ${e.message}") }
+    }
+
+    private fun toastNative(msg: String) {
+        runOnUiThread { android.widget.Toast.makeText(this, "Zoya: $msg", android.widget.Toast.LENGTH_SHORT).show() }
     }
 
     private fun screenResult(ok: Boolean, message: String) {
@@ -1077,6 +1157,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (current === this) current = null
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.destroy()
