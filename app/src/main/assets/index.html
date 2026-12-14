@@ -1985,8 +1985,52 @@
         catch (e) { showToast('Calendar service start nahi ho payi.'); }
       }
 
+      // ===== AI phone agent (Android app) =====
+      // "agent WhatsApp kholo aur Rahul ko hi bhejo" or "YouTube kholo aur
+      // Arijit ke gaane chalao": native loop reads the screen, asks the AI for
+      // the next step, does it, and repeats until the task is done.
+      function extractPhoneAgentGoal(text) {
+        const t = String(text || '').trim();
+        const m = t.match(/^(?:(?:hey|ok|hi)\s+)?(?:zoya|joya|जोया|ज़ोया)?[\s,।:]*(?:phone\s+agent|agent|एजेंट|phone\s+par|फोन\s+पर|फ़ोन\s+पर)[\s,:।-]+(.+)$/i);
+        if (m && m[1].trim().length >= 3) return m[1].trim();
+        const openVerb = /(kholo|khol\s+(?:ke|kar|do)|open|खोलो|खोल\s+के|खोल\s+कर)/i;
+        const chain = /\s(?:aur|phir|then|and|uske\s+baad|और|फिर)\s/i;
+        if (openVerb.test(t) && chain.test(' ' + t + ' ')) return t;
+        return null;
+      }
+
+      function syncAgentConfig() {
+        try {
+          if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.setAgentConfig === 'function') {
+            window.ZoyaNativeVoice.setAgentConfig(settings.provider || 'GEMINI', settings.apiKey || '', settings.geminiModel || '');
+          }
+        } catch (e) { console.error('[ZoyaAgent] config sync failed:', e); }
+      }
+
+      window.onZoyaAgentUpdate = function (status, message) {
+        if (status === 'step' || status === 'start') return;
+        const text = String(message || '');
+        try { addMessage(text, false, status === 'done' ? 'Phone Agent' : 'Phone Agent Error'); } catch (e) {}
+        try { speakText(text); } catch (e) {}
+      };
+
       async function tryLocalCommand(raw) {
         const lower = raw.toLowerCase().trim();
+
+        if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.runPhoneAgent === 'function') {
+          if (/^(?:zoya\s+)?(?:phone\s+)?agent\s+(?:stop|band|ruko|rok)/i.test(lower)) {
+            const was = window.ZoyaNativeVoice.stopPhoneAgent();
+            return { handled: true, reply: was ? 'Theek hai, phone ka kaam rok diya.' : 'Abhi koi phone kaam chal nahi raha.', badge: 'Phone Agent' };
+          }
+          const agentGoal = typeof pendingScreenContext === 'string' && pendingScreenContext ? null : extractPhoneAgentGoal(raw);
+          if (agentGoal) {
+            try {
+              syncAgentConfig();
+              const r = JSON.parse(window.ZoyaNativeVoice.runPhoneAgent(agentGoal) || '{}');
+              return { handled: true, reply: r.message || 'Phone agent shuru nahi ho paya.', badge: r.ok ? 'Phone Agent' : 'Phone Agent Error' };
+            } catch (e) { console.error('[ZoyaAgent] start failed:', e); }
+          }
+        }
 
         // SOS is activated only by an explicit command to avoid false alarms in ordinary conversation.
         if (/^(sos|start sos|emergency alert)$/i.test(lower)) {
@@ -3364,6 +3408,7 @@ Zoya app khud phone chala sakti hai: apps kholna ("WhatsApp kholo"), call, Whats
       }
 
       function syncSettingsUI() {
+        syncAgentConfig();
         document.getElementById('setAssistantName').value = settings.assistantName;
         document.getElementById('setUserName').value = settings.userName;
         document.getElementById('setProvider').value = settings.provider;

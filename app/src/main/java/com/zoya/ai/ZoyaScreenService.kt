@@ -286,6 +286,88 @@ class ZoyaScreenService : AccessibilityService() {
         return found
     }
 
+    // ===== AI phone agent support (used by ZoyaPhoneAgent) =====
+    class AgentSnapshot(val pkg: String, val appName: String, val text: String, val nodes: List<AccessibilityNodeInfo>)
+
+    /** Numbered list of visible elements on the current screen, for the AI agent. */
+    fun agentSnapshot(maxNodes: Int = 120): AgentSnapshot {
+        val root = rootInActiveWindow ?: return AgentSnapshot("", "", "", emptyList())
+        val pkg = root.packageName?.toString().orEmpty()
+        val appName = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) { pkg }
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        val sb = StringBuilder()
+        walk(root) { n ->
+            if (nodes.size >= maxNodes || !n.isVisibleToUser) return@walk
+            val label = agentLabel(n)
+            val interactive = n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable || n.isCheckable
+            if (!interactive && label.isEmpty()) return@walk
+            val r = Rect(); n.getBoundsInScreen(r)
+            if (r.width() <= 1 || r.height() <= 1) return@walk
+            val flags = mutableListOf<String>()
+            if (n.isClickable) flags.add("tap")
+            if (n.isLongClickable) flags.add("long")
+            if (n.isEditable) flags.add("edit")
+            if (n.isScrollable) flags.add("scroll")
+            if (n.isCheckable) flags.add(if (n.isChecked) "on" else "off")
+            if (n.isSelected) flags.add("selected")
+            val cls = n.className?.toString()?.substringAfterLast('.') ?: "View"
+            sb.append('[').append(nodes.size).append("] ").append(cls)
+            if (label.isNotEmpty()) sb.append(" \"").append(label).append('"')
+            if (flags.isNotEmpty()) sb.append(" (").append(flags.joinToString(",")).append(')')
+            sb.append(" @").append(r.centerX()).append(',').append(r.centerY()).append('\n')
+            nodes.add(n)
+        }
+        return AgentSnapshot(pkg, appName, sb.toString(), nodes)
+    }
+
+    /** Short readable label; never exposes password field contents. */
+    fun agentLabel(n: AccessibilityNodeInfo): String {
+        if (n.isPassword) return "(password field)"
+        var t = n.text?.toString()?.trim().orEmpty()
+        if (t.isEmpty()) t = n.contentDescription?.toString()?.trim().orEmpty()
+        if (t.isEmpty() && Build.VERSION.SDK_INT >= 26) t = n.hintText?.toString()?.trim().orEmpty()
+        if (t.isEmpty()) t = n.viewIdResourceName?.substringAfterLast('/')?.replace('_', ' ').orEmpty()
+        t = t.replace('\n', ' ').replace('"', '\'')
+        return if (t.length > 70) t.take(70) + "..." else t
+    }
+
+    fun agentTap(node: AccessibilityNodeInfo): Boolean = clickNode(node)
+
+    fun agentLongPress(node: AccessibilityNodeInfo): Boolean {
+        if (node.isLongClickable && node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true
+        val r = Rect(); node.getBoundsInScreen(r)
+        val path = Path()
+        path.moveTo(r.exactCenterX(), r.exactCenterY())
+        return dispatch(path, 900)
+    }
+
+    fun agentScroll(dir: ScreenCommand.Dir): Boolean {
+        if (swipe(dir)) return true
+        val node = largestScrollable(rootInActiveWindow) ?: return false
+        val action = if (dir == ScreenCommand.Dir.UP || dir == ScreenCommand.Dir.LEFT)
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        return node.performAction(action)
+    }
+
+    /** Types into the given field (or the focused/first editable one). Refuses password fields. */
+    fun agentType(node: AccessibilityNodeInfo?, text: String, submit: Boolean): Boolean {
+        val field = node?.takeIf { it.isEditable } ?: findEditable() ?: return false
+        if (field.isPassword) return false
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle()
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        if (submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            main.postDelayed({
+                val f = findEditable() ?: field
+                f.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            }, 300)
+        }
+        return true
+    }
+
     private fun walk(root: AccessibilityNodeInfo?, visit: (AccessibilityNodeInfo) -> Unit) {
         if (root == null) return
         val stack = ArrayDeque<AccessibilityNodeInfo>()

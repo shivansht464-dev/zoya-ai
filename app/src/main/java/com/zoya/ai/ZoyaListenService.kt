@@ -150,6 +150,22 @@ class ZoyaListenService : Service() {
             val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
             lastHeard = texts.firstOrNull().orEmpty().replace(wakeWord, " ").trim()
             failures = 0
+            val first = texts.firstOrNull().orEmpty()
+            // While the AI phone agent works, only "stop / band karo" is heard.
+            if (ZoyaPhoneAgent.running) {
+                if (texts.any { ScreenCommand.parse(it) is ScreenCommand.Stop }) { ZoyaPhoneAgent.stop(); toast("Kaam rok rahi hoon") }
+                restart(400); return
+            }
+            // "Zoya agent WhatsApp kholo aur Rahul ko hi bhejo" or
+            // "Zoya, YouTube kholo aur Arijit ke gaane chalao" -> AI phone agent.
+            val agentGoal = texts.asSequence().mapNotNull { AgentTrigger.explicitGoal(it) }.firstOrNull()
+                ?: texts.firstOrNull { wakeWord.containsMatchIn(it) && AgentTrigger.looksLikeMultiStep(it) }
+                    ?.replace(wakeWord, " ")?.trim()
+            if (!agentGoal.isNullOrBlank() && ScreenCommand.parse(first) !is ScreenCommand.Stop) {
+                val err = ZoyaPhoneAgent.start(this@ZoyaListenService, agentGoal)
+                toast(err ?: "Theek hai, kar rahi hoon: $agentGoal")
+                restart(700); return
+            }
             val cmd = texts.asSequence().mapNotNull { ScreenCommand.parse(it) }.firstOrNull()
             Log.i(TAG, "heard=$texts cmd=$cmd")
             if (cmd != null) handle(cmd)
@@ -177,7 +193,10 @@ class ZoyaListenService : Service() {
                 if (ZoyaScreenService.instance == null) toast("Settings > Accessibility mein Zoya Screen Control ON karein")
                 else askZoya(lastHeard.ifBlank { "Screen par kya hai?" }, true)
             }
-            is ScreenCommand.Stop -> { toast("Zoya ne sunna band kiya"); stopSelf() }
+            is ScreenCommand.Stop -> {
+                if (ZoyaPhoneAgent.running) { ZoyaPhoneAgent.stop(); toast("Kaam rok rahi hoon") }
+                else { toast("Zoya ne sunna band kiya"); stopSelf() }
+            }
             is ScreenCommand.OpenApp -> {
                 val ok = AppLauncher.open(this, cmd.name)
                 toast(if (ok) "${cmd.name} khol rahi hoon" else "${cmd.name} app nahi mila")

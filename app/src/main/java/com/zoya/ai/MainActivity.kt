@@ -85,6 +85,12 @@ class MainActivity : Activity() {
             a.evalJs("window.onZoyaBackgroundAsk && window.onZoyaBackgroundAsk(${JSONObject.quote(question)}, ${JSONObject.quote(screenText)})")
             return true
         }
+
+        /** Progress / result of the AI phone agent -> chat (window.onZoyaAgentUpdate). */
+        fun agentUpdate(status: String, message: String) {
+            val a = current ?: return
+            a.evalJs("window.onZoyaAgentUpdate && window.onZoyaAgentUpdate(${JSONObject.quote(status)}, ${JSONObject.quote(message)})")
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -756,6 +762,55 @@ class MainActivity : Activity() {
             }
             return out(true, "Theek hai, pichhli screen par kar rahi hoon. Ab wahin bolte raho.")
         }
+
+        // ===== AI phone agent (reads screen -> AI picks next step -> repeat) =====
+        @JavascriptInterface
+        fun setAgentConfig(provider: String?, apiKey: String?, model: String?) {
+            PhoneAgentConfig.save(
+                this@MainActivity,
+                provider?.trim().orEmpty().ifBlank { "GEMINI" },
+                apiKey?.trim().orEmpty(),
+                model?.trim().orEmpty()
+            )
+        }
+
+        @JavascriptInterface
+        fun runPhoneAgent(goal: String?): String {
+            fun out(ok: Boolean, msg: String) = JSONObject().put("ok", ok).put("message", msg).toString()
+            val g = goal?.trim().orEmpty()
+            if (g.length < 3) return out(false, "Phone par kya karna hai, thoda saaf batao.")
+            if (!ZoyaScreenService.isEnabled(this@MainActivity)) {
+                runOnUiThread { openAccessibilityScreen() }
+                return out(false, "Pehle Accessibility mein 'Zoya Screen Control' ON karo. Settings khol rahi hoon.")
+            }
+            if (PhoneAgentConfig.load(this@MainActivity).apiKey.isBlank()) {
+                return out(false, "Phone agent ke liye Settings mein Gemini ya OpenAI API key daalo.")
+            }
+            if (ZoyaPhoneAgent.running) return out(false, "Main pehle se ek kaam kar rahi hoon. Rokne ke liye 'agent stop' bolo.")
+            runOnUiThread {
+                autoStartListening()
+                moveTaskToBack(true)
+                mainHandler.postDelayed({
+                    val err = ZoyaPhoneAgent.start(this@MainActivity, g)
+                    if (err != null) toastNative(err)
+                }, 900)
+            }
+            return out(true, "Theek hai, phone par ye kaam kar rahi hoon: \"$g\". Rokne ke liye 'stop' bolo.")
+        }
+
+        @JavascriptInterface
+        fun stopPhoneAgent(): Boolean {
+            val was = ZoyaPhoneAgent.running
+            ZoyaPhoneAgent.stop()
+            return was
+        }
+
+        @JavascriptInterface
+        fun phoneAgentStatus(): String = JSONObject()
+            .put("running", ZoyaPhoneAgent.running)
+            .put("hasKey", PhoneAgentConfig.load(this@MainActivity).apiKey.isNotBlank())
+            .put("accessibility", ZoyaScreenService.isEnabled(this@MainActivity))
+            .toString()
 
         @JavascriptInterface
         fun listenPause(ms: Int) {
