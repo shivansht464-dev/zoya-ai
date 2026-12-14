@@ -7,6 +7,22 @@ pushed, built, and its tested APK uploaded to GitHub Releases
 download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
+
+## 2.0 (12) — Tap, mic and call fixes
+
+- Taps now hit like a real finger at the element's visible centre (works in
+  WhatsApp and other apps that ignored the old click); falls back to the
+  accessibility click. Taps go to the app on screen, not the keyboard or overlay.
+- Understands "first chat ko click karo", "pehli chat kholo", "last message par
+  click karo", "Rahul ki chat kholo".
+- Background mic no longer goes quiet: a watchdog recreates a stuck recognizer,
+  broken recognizers are rebuilt, listening pauses during phone calls and comes back.
+- Leaving Zoya (Home, opening an app) keeps listening; the in-app mic no longer
+  stops the background listener; "band karo" is remembered.
+- Calls: phone contacts are searched, "haan" by voice confirms the call (also
+  from other apps), calls start while Zoya is in the background, and without
+  call permission the dialer opens with the number.
+
 ## 1.8 (code 10): Whole-phone voice control
 
 - Phone commands typed or spoken inside Zoya now act instead of going to

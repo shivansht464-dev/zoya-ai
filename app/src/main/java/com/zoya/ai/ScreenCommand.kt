@@ -43,7 +43,9 @@ sealed class ScreenCommand {
             "सेटिंग्स" to "settings", "सेटिंग" to "settings", "प्ले स्टोर" to "play store", "मैप्स" to "maps",
             "मैप" to "maps", "टेलीग्राम" to "telegram", "जीमेल" to "gmail", "कैलकुलेटर" to "calculator",
             "फोन" to "phone", "फ़ोन" to "phone", "स्नैपचैट" to "snapchat", "स्पॉटिफाई" to "spotify",
-            "खोल दो" to "kholo", "खोलो" to "kholo", "खोलोगे" to "kholo", "खोल" to "khol", "पढ़" to "padh", "पढ" to "padh"
+            "खोल दो" to "kholo", "खोलो" to "kholo", "खोलोगे" to "kholo", "खोल" to "khol", "पढ़" to "padh", "पढ" to "padh",
+            "पहली" to "pehli", "दूसरी" to "doosri", "तीसरी" to "teesri", "चौथी" to "chauthi", "पांचवा" to "paanchva", "पाँचवा" to "paanchva",
+            "वाली" to "wali", "की" to "ki", "का" to "ka", "फोटो" to "photo", "गाना" to "gaana", "रील" to "reel", "बटन" to "button"
         )
 
         fun normalize(raw: String): String {
@@ -61,8 +63,12 @@ sealed class ScreenCommand {
             "pehla" to 1, "pehle" to 1, "first" to 1, "1st" to 1, "ek" to 1, "1" to 1,
             "doosra" to 2, "doosre" to 2, "dusra" to 2, "dusre" to 2, "second" to 2, "2nd" to 2, "do" to 2, "2" to 2,
             "teesra" to 3, "teesre" to 3, "tisra" to 3, "tisre" to 3, "third" to 3, "3rd" to 3, "teen" to 3, "3" to 3,
-            "chautha" to 4, "chauthe" to 4, "fourth" to 4, "4th" to 4, "char" to 4, "4" to 4
+            "chautha" to 4, "chauthe" to 4, "fourth" to 4, "4th" to 4, "char" to 4, "4" to 4,
+            "pehli" to 1, "pahli" to 1, "pahla" to 1, "pahle" to 1, "doosri" to 2, "dusri" to 2, "teesri" to 3, "tisri" to 3,
+            "chauthi" to 4, "paanchva" to 5, "panchva" to 5, "paanchvi" to 5, "fifth" to 5, "5th" to 5, "paanch" to 5, "5" to 5,
+            "last" to -1, "aakhri" to -1, "akhri" to -1
         )
+        private const val NOUN = "(?:video|videos|result|option|link|item|post|chat|chats|message|msg|contact|photo|image|pic|song|gaana|gana|reel|button|row|card|channel|app|story|email|mail|notification|group)"
         private const val CLICK = "(?:click|tap|dabao|press|touch)"
 
         fun parse(raw: String?): ScreenCommand? {
@@ -90,8 +96,14 @@ sealed class ScreenCommand {
             }
 
             // Ordinal click: "pehle video par click karo", "doosra result kholo"
-            m = Regex("^(\\S+)\\s+(?:wala|wale|wali|number|no)?\\s*(?:video|result|option|link|item|post|wala|wale)?\\s*(?:(?:par|pe|ko)\\s+)?(?:$CLICK|kholo|open)$DO$").find(s)
+            m = Regex("^(\\S+)\\s+(?:(?:wala|wale|wali|number|no|nambar)\\s+)?(?:$NOUN\\s+)?(?:(?:wala|wale|wali)\\s+)?(?:(?:par|pe|ko|on)\\s+)?(?:$CLICK|kholo|open|khol)$DO$").find(s)
             if (m != null) ordinals[m.groupValues[1]]?.let { return ClickNth(it) }
+            // "click on first chat", "open the second video"
+            m = Regex("^(?:$CLICK|open)(?:\\s+(?:karo|kar do))?\\s+(?:on\\s+)?(?:the\\s+)?(\\S+)\\s+(?:$NOUN|wala|wale|wali|one)$").find(s)
+            if (m != null) ordinals[m.groupValues[1]]?.let { return ClickNth(it) }
+            // "Rahul ki chat kholo", "Mummy ka message kholo" -> tap that name
+            m = Regex("^(.+?)\\s+(?:ki|ka|ke)\\s+(?:chat|message|msg|group|profile|video|photo)\\s+(?:(?:par|pe|ko)\\s+)?(?:kholo|open|khol|$CLICK)$DO$").find(s)
+            if (m != null) return Click(m.groupValues[1].trim())
 
             // Click by text: "login par click karo", "click on login", "subscribe dabao"
             m = Regex("^(.+?)\\s+(?:par|pe|ko|on)\\s+$CLICK$DO$").find(s)

@@ -67,6 +67,9 @@ class MainActivity : Activity() {
     private var pendingContactRequestId: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val screenPermissionRequest = 4109
+    /** Zoya is on screen. Mic/recognizer and activity starts only work reliably then. */
+    @Volatile private var isOnScreen = false
+    private var systemRecognizerOpen = false
 
     private data class SpeechRequest(
         val text: String,
@@ -491,8 +494,10 @@ class MainActivity : Activity() {
                         Log.e("ZoyaAction", "openApp: no launch intent for '$requested' (not installed or not visible)")
                         evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(false, ${JSONObject.quote("$requested app installed nahi hai ya launch nahi ho sakta")})")
                     } else {
-                        startActivity(launchIntent)
-                        autoStartListening()
+                        // Start background listening BEFORE leaving Zoya: Android
+                        // only lets the mic service start while Zoya is visible.
+                        autoStartListening(fromUser = true)
+                        ZoyaScreenService.launch(this@MainActivity, launchIntent)
                         Log.i("ZoyaAction", "openApp launched '$requested' package=${launchIntent.component?.packageName}")
                         evalJs("window.onZoyaOpenAppResult && window.onZoyaOpenAppResult(true, ${JSONObject.quote("$requested open ho gaya")})")
                     }
@@ -587,7 +592,7 @@ class MainActivity : Activity() {
                     evalJs("window.onZoyaCallResult && window.onZoyaCallResult(false, ${JSONObject.quote("Sahi phone number nahi mila")})")
                     return@runOnUiThread
                 }
-                if (checkSelfPermission(Manifest.permission.CALL_PHONE)
+                if (isOnScreen && checkSelfPermission(Manifest.permission.CALL_PHONE)
                     != PackageManager.PERMISSION_GRANTED) {
                     pendingPhoneNumber = clean
                     requestPermissions(
@@ -734,12 +739,13 @@ class MainActivity : Activity() {
                 is ScreenCommand.Type, is ScreenCommand.Search -> return "{\"handled\":false}"
                 is ScreenCommand.Stop -> {
                     if (!ZoyaListenService.running) return "{\"handled\":false}"
+                    ZoyaListenService.setUserStopped(this@MainActivity, true)
                     runOnUiThread { ZoyaListenService.stop(this@MainActivity) }
                     return out(true, "Screen control band kar diya")
                 }
                 is ScreenCommand.OpenApp -> {
+                    runOnUiThread { autoStartListening(fromUser = true) }
                     val ok = AppLauncher.open(this@MainActivity, cmd.name)
-                    if (ok) runOnUiThread { autoStartListening() }
                     return out(ok, if (ok) "${cmd.name} khol rahi hoon" else "${cmd.name} naam ka app phone mein nahi mila")
                 }
                 else -> {}
@@ -752,7 +758,7 @@ class MainActivity : Activity() {
                 return out(true, "Abhi aap Zoya mein ho. Jis app ki screen dekhni hai wahan jao aur bolo: \"Zoya, screen par kya hai\" ya \"kiska message khula hai\".")
             }
             runOnUiThread {
-                autoStartListening()
+                autoStartListening(fromUser = true)
                 moveTaskToBack(true)
                 mainHandler.postDelayed({
                     val svc = ZoyaScreenService.instance
@@ -788,7 +794,7 @@ class MainActivity : Activity() {
             }
             if (ZoyaPhoneAgent.running) return out(false, "Main pehle se ek kaam kar rahi hoon. Rokne ke liye 'agent stop' bolo.")
             runOnUiThread {
-                autoStartListening()
+                autoStartListening(fromUser = true)
                 moveTaskToBack(true)
                 mainHandler.postDelayed({
                     val err = ZoyaPhoneAgent.start(this@MainActivity, g)
@@ -817,8 +823,15 @@ class MainActivity : Activity() {
             ZoyaListenService.muteUntil = System.currentTimeMillis() + ms.coerceIn(0, 60000)
         }
 
+        /** Zoya asked something ("call karun?"): hear the answer without "Zoya". */
+        @JavascriptInterface
+        fun expectReply(ms: Int) {
+            ZoyaListenService.followUpUntil = System.currentTimeMillis() + ms.coerceIn(0, 60000)
+        }
+
         @JavascriptInterface
         fun stopScreenControl() {
+            ZoyaListenService.setUserStopped(this@MainActivity, true)
             runOnUiThread {
                 ZoyaListenService.stop(this@MainActivity)
                 screenResult(true, "Screen control band kar diya")
@@ -842,6 +855,13 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun startListening(language: String?) {
             runOnUiThread {
+                // In another app the in-app mic cannot hear (Android blocks it)
+                // and stopping the background listener made Zoya go deaf.
+                // Keep the background listener; the in-app mic resumes later.
+                if (!isOnScreen) {
+                    autoStartListening(fromUser = false)
+                    return@runOnUiThread
+                }
                 if (ZoyaListenService.running) ZoyaListenService.stop(this@MainActivity)
                 // The native recognizer path must request RECORD_AUDIO itself;
                 // the WebChromeClient permission flow only covers web content
@@ -940,6 +960,7 @@ class MainActivity : Activity() {
     }
 
     private fun startScreenControlNow() {
+        ZoyaListenService.setUserStopped(this, false)
         try { speechRecognizer?.cancel() } catch (_: Exception) { }
         try {
             ZoyaListenService.start(this)
@@ -953,7 +974,9 @@ class MainActivity : Activity() {
     }
 
     /** Start background listening without moving Zoya away (Accessibility ON + mic allowed). */
-    private fun autoStartListening() {
+    private fun autoStartListening(fromUser: Boolean = false) {
+        if (fromUser) ZoyaListenService.setUserStopped(this, false)
+        else if (ZoyaListenService.userStopped(this)) return
         if (ZoyaListenService.running) return
         if (!ZoyaScreenService.isEnabled(this)) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
@@ -971,7 +994,17 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isOnScreen = true
+        systemRecognizerOpen = false
         evalJs("window.onZoyaResume && window.onZoyaResume()")
+    }
+
+    override fun onPause() {
+        isOnScreen = false
+        // Leaving Zoya (home button, another app, a call): keep listening in
+        // the background. This must start now, while Zoya is still visible.
+        if (!isChangingConfigurations && !systemRecognizerOpen) autoStartListening(fromUser = false)
+        super.onPause()
     }
 
     private fun evalJs(script: String) {
@@ -1166,9 +1199,21 @@ class MainActivity : Activity() {
     }
 
     private fun launchCall(number: String) {
+        // From another app the permission popup can't show: open the dialer
+        // with the number instead of silently failing.
+        if (!isOnScreen && checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            try {
+                ZoyaScreenService.launch(this, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
+                evalJs("window.onZoyaCallResult && window.onZoyaCallResult(true, ${JSONObject.quote("Dialer khol diya, call button dabao")})")
+            } catch (_: Exception) {
+                evalJs("window.onZoyaCallResult && window.onZoyaCallResult(false, ${JSONObject.quote("Call ki permission chahiye, Zoya kholkar allow karo")})")
+            }
+            return
+        }
         try {
             val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number"))
-            startActivity(intent)
+            // Through the accessibility service so it also works while Zoya is in the background.
+            ZoyaScreenService.launch(this, intent)
             evalJs("window.onZoyaCallResult && window.onZoyaCallResult(true, ${JSONObject.quote("Calling $number…")})")
         } catch (_: SecurityException) {
             pendingPhoneNumber = number
@@ -1186,6 +1231,7 @@ class MainActivity : Activity() {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Zoya ke liye boliye")
             }
+            systemRecognizerOpen = true
             startActivityForResult(intent, nativeSpeechRequest)
         } catch (_: ActivityNotFoundException) {
             if (::webView.isInitialized) webView.evaluateJavascript("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Speech service unavailable on this device')", null)

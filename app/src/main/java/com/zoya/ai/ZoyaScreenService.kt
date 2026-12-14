@@ -41,6 +41,20 @@ class ZoyaScreenService : AccessibilityService() {
             val me = ComponentName(context, ZoyaScreenService::class.java)
             return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
         }
+
+        /**
+         * Starts an activity even when Zoya is in the background. Android
+         * blocks background activity starts for normal apps, but a running
+         * accessibility service is allowed, so launch through it first.
+         */
+        fun launch(context: Context, intent: Intent): Boolean {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            instance?.let { svc ->
+                try { svc.startActivity(intent); return true } catch (e: SecurityException) { throw e } catch (e: Exception) { Log.e(TAG, "launch via service failed: ${e.message}") }
+            }
+            context.startActivity(intent)
+            return true
+        }
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -97,6 +111,20 @@ class ZoyaScreenService : AccessibilityService() {
         }
     }
 
+    /**
+     * Root of the app the user is looking at. rootInActiveWindow can point at
+     * the keyboard, a system bar or our own overlay, which made taps miss.
+     */
+    fun appRoot(): AccessibilityNodeInfo? {
+        try {
+            val apps = windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+            val pick = apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused }
+                ?: apps.maxByOrNull { w -> Rect().also { w.getBoundsInScreen(it) }.let { it.width() * it.height() } }
+            pick?.root?.let { if (it.packageName?.toString() != packageName) return it }
+        } catch (e: Exception) { Log.e(TAG, "windows failed: ${e.message}") }
+        return rootInActiveWindow
+    }
+
     /** Runs one command; callback gets (ok, short Hinglish message). Call on main thread. */
     fun execute(cmd: ScreenCommand, callback: (Boolean, String) -> Unit) {
         try {
@@ -119,7 +147,7 @@ class ZoyaScreenService : AccessibilityService() {
 
     /** Visible text of the app on screen, only when the user asks about it. */
     fun screenText(): String {
-        val root = rootInActiveWindow ?: return ""
+        val root = appRoot() ?: return ""
         val pkg = root.packageName?.toString().orEmpty()
         val appName = try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
@@ -145,7 +173,7 @@ class ZoyaScreenService : AccessibilityService() {
         // A swipe works in every app (Chrome, YouTube, Instagram); fall back to
         // the accessibility scroll action if the gesture is refused.
         if (swipe(dir)) { cb(true, label); return }
-        val node = largestScrollable(rootInActiveWindow)
+        val node = largestScrollable(appRoot())
         val action = if (dir == ScreenCommand.Dir.UP || dir == ScreenCommand.Dir.LEFT)
             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         val ok = node?.performAction(action) == true
@@ -165,18 +193,22 @@ class ZoyaScreenService : AccessibilityService() {
         return dispatch(path, 320)
     }
 
-    private fun tap(x: Float, y: Float): Boolean {
+    private fun tap(x: Float, y: Float, onCancelled: (() -> Unit)? = null): Boolean {
         val path = Path()
         path.moveTo(x, y)
-        return dispatch(path, 60)
+        return dispatch(path, 70, onCancelled)
     }
 
-    private fun dispatch(path: Path, durationMs: Long): Boolean {
+    private fun dispatch(path: Path, durationMs: Long, onCancelled: (() -> Unit)? = null): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             .build()
-        return dispatchGesture(g, null, null)
+        val fallback: (() -> Unit)? = onCancelled
+        val cb: GestureResultCallback? = if (fallback == null) null else object : GestureResultCallback() {
+            override fun onCancelled(gestureDescription: GestureDescription?) { main.post { fallback.invoke() } }
+        }
+        return try { dispatchGesture(g, cb, main) } catch (e: Exception) { Log.e(TAG, "gesture failed: ${e.message}"); false }
     }
 
     private fun largestScrollable(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -197,11 +229,12 @@ class ZoyaScreenService : AccessibilityService() {
         val want = target.lowercase().trim()
         var best: AccessibilityNodeInfo? = null
         var bestScore = 0
-        walk(rootInActiveWindow) { n ->
+        walk(appRoot()) { n ->
             if (!n.isVisibleToUser) return@walk
             val label = ((n.text?.toString() ?: "") + " " + (n.contentDescription?.toString() ?: "")).lowercase().trim()
             if (label.isEmpty()) return@walk
-            val score = ScreenMatch.score(label, want)
+            var score = ScreenMatch.score(label, want)
+            if (score > 0 && (n.isClickable || n.parent?.isClickable == true)) score += 5
             if (score > bestScore) { bestScore = score; best = n }
         }
         val node = best
@@ -213,29 +246,60 @@ class ZoyaScreenService : AccessibilityService() {
         val h = resources.displayMetrics.heightPixels
         val w = resources.displayMetrics.widthPixels
         val items = mutableListOf<Pair<Rect, AccessibilityNodeInfo>>()
-        walk(rootInActiveWindow) { n ->
+        walk(appRoot()) { n ->
             if (!n.isClickable || !n.isVisibleToUser) return@walk
             val r = Rect(); n.getBoundsInScreen(r)
             // Big tappable rows/cards below the top bar = results, videos, posts.
-            if (r.top > h * 0.12 && r.width() > w * 0.5 && r.height() > h * 0.06 && r.height() < h * 0.7) items.add(r to n)
+            if (r.top > h * 0.1 && r.bottom < h * 0.97 && r.width() > w * 0.45 && r.height() > h * 0.045 && r.height() < h * 0.7) {
+                val label = ((n.text?.toString() ?: "") + " " + (n.contentDescription?.toString() ?: "")).lowercase()
+                if (n.isEditable || Regex("archived|archive|search|खोज|meta ai").containsMatchIn(label)) return@walk
+                items.add(r to n)
+            }
         }
         // Drop containers that hold another candidate, keep the inner cards.
         val cards = items.filter { (r, _) -> items.none { (o, _) -> o != r && r.contains(o) && r.height() > o.height() * 1.6 } }
             .sortedWith(compareBy({ it.first.top }, { it.first.left }))
             .distinctBy { it.first.top / 40 }
-        val pick = cards.getOrNull(index - 1)
-        if (pick == null) { cb(false, "$index number wala item screen par nahi dikha"); return }
-        cb(clickNode(pick.second), "$index number wale par click kiya")
+        val pick = if (index < 0) cards.lastOrNull() else cards.getOrNull(index - 1)
+        val name = if (index < 0) "aakhri" else "$index number"
+        if (pick == null) { cb(false, "$name wala item screen par nahi dikha"); return }
+        cb(clickNode(pick.second), "$name wale par click kiya")
     }
 
+    /**
+     * Taps like a finger at the visible centre of the element (works in
+     * WhatsApp, Instagram, Compose apps that ignore ACTION_CLICK). If the
+     * element is off screen or the gesture is refused, uses ACTION_CLICK on
+     * the nearest clickable parent that is not a whole-screen container.
+     */
     private fun clickNode(node: AccessibilityNodeInfo): Boolean {
-        var n: AccessibilityNodeInfo? = node
-        while (n != null) {
-            if (n.isClickable && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
-            n = n.parent
+        val r = visibleBounds(node)
+        if (r != null) {
+            if (tap(r.exactCenterX(), r.exactCenterY()) { actionClick(node) }) return true
         }
+        return actionClick(node)
+    }
+
+    private fun actionClick(node: AccessibilityNodeInfo): Boolean {
+        val screen = resources.displayMetrics.widthPixels.toLong() * resources.displayMetrics.heightPixels
+        var n: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (n != null && depth < 8) {
+            if (n.isClickable) {
+                val b = Rect(); n.getBoundsInScreen(b)
+                if (b.width().toLong() * b.height() < screen * 0.85 && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+            n = n.parent; depth++
+        }
+        return false
+    }
+
+    /** Part of the element that is on screen, or null when it is hidden. */
+    private fun visibleBounds(node: AccessibilityNodeInfo): Rect? {
         val r = Rect(); node.getBoundsInScreen(r)
-        return tap(r.exactCenterX(), r.exactCenterY())
+        val screen = Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        if (!r.intersect(screen) || r.width() < 4 || r.height() < 4) return null
+        return r
     }
 
     // ----- type / search -----
@@ -244,7 +308,7 @@ class ZoyaScreenService : AccessibilityService() {
         if (field == null && submit) {
             // Open the app's search box first (search icon / "Search" text).
             var searchBtn: AccessibilityNodeInfo? = null
-            walk(rootInActiveWindow) { n ->
+            walk(appRoot()) { n ->
                 if (searchBtn != null || !n.isVisibleToUser) return@walk
                 val label = ((n.contentDescription?.toString() ?: "") + " " + (n.text?.toString() ?: "")).lowercase()
                 if (label.contains("search") || label.contains("खोज")) searchBtn = n
@@ -278,7 +342,7 @@ class ZoyaScreenService : AccessibilityService() {
     }
 
     private fun findEditable(): AccessibilityNodeInfo? {
-        val root = rootInActiveWindow ?: return null
+        val root = appRoot() ?: return null
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null && focused.isEditable) return focused
         var found: AccessibilityNodeInfo? = null
@@ -291,7 +355,7 @@ class ZoyaScreenService : AccessibilityService() {
 
     /** Numbered list of visible elements on the current screen, for the AI agent. */
     fun agentSnapshot(maxNodes: Int = 120): AgentSnapshot {
-        val root = rootInActiveWindow ?: return AgentSnapshot("", "", "", emptyList())
+        val root = appRoot() ?: return AgentSnapshot("", "", "", emptyList())
         val pkg = root.packageName?.toString().orEmpty()
         val appName = try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
@@ -345,7 +409,7 @@ class ZoyaScreenService : AccessibilityService() {
 
     fun agentScroll(dir: ScreenCommand.Dir): Boolean {
         if (swipe(dir)) return true
-        val node = largestScrollable(rootInActiveWindow) ?: return false
+        val node = largestScrollable(appRoot()) ?: return false
         val action = if (dir == ScreenCommand.Dir.UP || dir == ScreenCommand.Dir.LEFT)
             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         return node.performAction(action)

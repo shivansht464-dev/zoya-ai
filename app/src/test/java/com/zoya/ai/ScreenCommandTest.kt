@@ -25,6 +25,18 @@ class ScreenCommandTest {
         assertEquals(ScreenCommand.ClickNth(1), p("पहले वाले पर क्लिक करो"))
     }
 
+    @Test fun ordinalChatsAndNames() {
+        assertEquals(ScreenCommand.ClickNth(1), p("first chat ko click karo"))
+        assertEquals(ScreenCommand.ClickNth(1), p("pehli chat kholo"))
+        assertEquals(ScreenCommand.ClickNth(1), p("पहली चैट पर क्लिक करो"))
+        assertEquals(ScreenCommand.ClickNth(2), p("doosri chat par tap karo"))
+        assertEquals(ScreenCommand.ClickNth(1), p("click on first chat"))
+        assertEquals(ScreenCommand.ClickNth(3), p("teesra video kholo"))
+        assertEquals(ScreenCommand.ClickNth(-1), p("last message par click karo"))
+        assertEquals(ScreenCommand.Click("rahul"), p("Rahul ki chat kholo"))
+        assertEquals(ScreenCommand.Click("mummy"), p("mummy ka message kholo"))
+    }
+
     @Test fun navigationAndText() {
         assertEquals(ScreenCommand.Back, p("peeche jao"))
         assertEquals(ScreenCommand.Back, p("वापस जाओ"))

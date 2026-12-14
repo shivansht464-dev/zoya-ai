@@ -2014,8 +2014,35 @@
         try { speakText(text); } catch (e) {}
       };
 
+      // Voice-confirmed calls: Zoya asks "X ko call karun?" and a spoken
+      // "haan" places the call (no button tap needed, works from other apps).
+      let pendingVoiceCall = null;
+      function placeVoiceCall(call) {
+        window.onZoyaCallResult = (ok, message) => {
+          recordTaskOutcome('call', Boolean(ok));
+          showToast(message || (ok ? 'Calling…' : 'Call nahi ho paya.'));
+          if (!ok) addMessage('Call nahi ho paya' + (message ? ' (' + message + ')' : '') + '. Neeche button se dialer khulega.', false, 'Smart Calling', 'tel:' + call.number, 'Call ' + call.name);
+        };
+        try { window.ZoyaNativeVoice.callPhone(call.number); }
+        catch (e) { window.onZoyaCallResult(false, 'Call service start nahi ho payi.'); }
+      }
+
       async function tryLocalCommand(raw) {
         const lower = raw.toLowerCase().trim();
+
+        if (pendingVoiceCall) {
+          const call = pendingVoiceCall;
+          pendingVoiceCall = null;
+          if (Date.now() < call.expires) {
+            const yes = /^(?:zoya\s+)?(?:haan|haa|han|ha|hanji|haan ji|ha ji|yes|yeah|ok|okay|theek hai|thik hai|thik h|kar do|kardo|call karo|call kar do|lagao|laga do|lagado|zaroor|हाँ|हां|हा|हाँ जी|ठीक है|कर दो|लगाओ|लगा दो)(?:\s+(?:karo|kar do|lagao|laga do|call karo|ji|na|please))*[\s.!।]*$/i;
+            const no = /^(?:zoya\s+)?(?:nahi|nahin|na|no|mat karo|rehne do|cancel|ruko|नहीं|ना|मत करो|रहने दो)\b/i;
+            if (yes.test(lower)) {
+              placeVoiceCall(call);
+              return { handled: true, reply: `${call.name} ko call laga rahi hoon.`, badge: 'Smart Calling' };
+            }
+            if (no.test(lower)) return { handled: true, reply: 'Theek hai, call nahi kar rahi.', badge: 'Smart Calling' };
+          }
+        }
 
         if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.runPhoneAgent === 'function') {
           if (/^(?:zoya\s+)?(?:phone\s+)?agent\s+(?:stop|band|ruko|rok)/i.test(lower)) {
@@ -2153,7 +2180,13 @@
         // (CALL_PHONE permission prompted at that point). Web: tel: link.
         const callTarget = parseCallCommand(raw);
         if (callTarget !== null) {
-          const matched = findContact(callTarget);
+          let matched = findContact(callTarget);
+          // Not in Zoya's saved list: look in the phone's own contacts too.
+          if (!matched && !extractPhoneNumber(callTarget) && window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.findContacts === 'function') {
+            const who = await resolveAgentContact(callTarget);
+            if (who.phone) matched = { name: who.name, phone: who.phone };
+            else if (who.ambiguous || who.denied) return { handled: true, reply: contactProblem(callTarget, who), badge: 'Smart Calling' };
+          }
           const dialNumber = matched
             ? String(matched.phone || '').replace(/[^\d+]/g, '')
             : extractPhoneNumber(callTarget);
@@ -2162,9 +2195,11 @@
             if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.callPhone === 'function') {
               // Confirmation first: no call is placed until the user taps
               // the Call button added to this reply bubble (handleCommand).
+              pendingVoiceCall = { number: dialNumber, name: displayName, expires: Date.now() + 45000 };
+              try { if (typeof window.ZoyaNativeVoice.expectReply === 'function') window.ZoyaNativeVoice.expectReply(45000); } catch (e) {}
               return {
                 handled: true,
-                reply: `${displayName} (${dialNumber}) ko call karein? Neeche Call button dabayein — bina tap kiye call nahi lagegi. Permission maange to Allow karein.`,
+                reply: `${displayName} (${dialNumber}) ko call karun? "Haan" bolo ya neeche Call button dabao.`,
                 badge: 'Smart Calling',
                 confirmCall: { number: dialNumber, name: displayName }
               };

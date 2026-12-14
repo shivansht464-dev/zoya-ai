@@ -35,6 +35,17 @@ class ZoyaListenService : Service() {
             private set
         /** While Zoya is speaking, don't listen (she would hear herself). */
         @Volatile var muteUntil = 0L
+        /** Zoya asked a question ("call karun?"): the next words go to her even without "Zoya". */
+        @Volatile var followUpUntil = 0L
+        private const val PREFS = "zoya_listen"
+
+        /** True after the user said "band karo"; then leaving the app doesn't restart listening. */
+        fun userStopped(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("user_stopped", false)
+
+        fun setUserStopped(context: Context, stopped: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("user_stopped", stopped).apply()
+        }
 
         fun start(context: Context) {
             val i = Intent(context, ZoyaListenService::class.java)
@@ -52,11 +63,34 @@ class ZoyaListenService : Service() {
     private var failures = 0
     private var lastHeard = ""
     private val listenRunnable = Runnable { listen() }
+    private var sessionStartedAt = 0L
+    private var gotCallback = false
+    /** The recognizer sometimes never answers (audio focus taken by another
+     *  app, a call, Zoya's own voice); then Zoya went quiet forever. */
+    private val watchdog = Runnable {
+        if (stopped) return@Runnable
+        if (!gotCallback) {
+            Log.w(TAG, "recognizer stuck, recreating")
+            recreateRecognizer()
+            restart(300)
+        }
+    }
+
+    private fun recreateRecognizer() {
+        try { recognizer?.cancel() } catch (_: Exception) { }
+        try { recognizer?.destroy() } catch (_: Exception) { }
+        recognizer = null
+    }
+
+    private fun inPhoneCall(): Boolean {
+        val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        return am.mode == android.media.AudioManager.MODE_IN_CALL || am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) { setUserStopped(this, true); stopSelf(); return START_NOT_STICKY }
         startInForeground()
         if (!running) {
             running = true
@@ -99,6 +133,8 @@ class ZoyaListenService : Service() {
         if (stopped) return
         val wait = muteUntil - System.currentTimeMillis()
         if (wait > 0) { restart(minOf(wait, 2000L) + 100); return }
+        // During a phone call the mic belongs to the call; check again shortly.
+        if (inPhoneCall()) { recreateRecognizer(); restart(2500); return }
         try {
             if (recognizer == null) {
                 if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -111,7 +147,13 @@ class ZoyaListenService : Service() {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            gotCallback = false
+            sessionStartedAt = System.currentTimeMillis()
             recognizer?.startListening(i)
+            main.removeCallbacks(watchdog)
+            main.postDelayed(watchdog, 15000)
         } catch (e: Exception) {
             Log.e(TAG, "listen failed: ${e.message}")
             restart(1500)
@@ -125,8 +167,13 @@ class ZoyaListenService : Service() {
     }
 
     private val listener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) { }
-        override fun onBeginningOfSpeech() { }
+        override fun onReadyForSpeech(params: Bundle?) {
+            // Ready: give the user up to 20 s more to finish speaking.
+            main.removeCallbacks(watchdog); main.postDelayed(watchdog, 20000)
+        }
+        override fun onBeginningOfSpeech() {
+            main.removeCallbacks(watchdog); main.postDelayed(watchdog, 25000)
+        }
         override fun onRmsChanged(rmsdB: Float) { }
         override fun onBufferReceived(buffer: ByteArray?) { }
         override fun onEndOfSpeech() { }
@@ -134,19 +181,30 @@ class ZoyaListenService : Service() {
         override fun onEvent(eventType: Int, params: Bundle?) { }
 
         override fun onError(error: Int) {
+            gotCallback = true
+            main.removeCallbacks(watchdog)
+            if (stopped) return
             // No match / silence / timeout are normal: listen again.
             failures = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 0 else failures + 1
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 toast("Mic permission chahiye, Zoya kholkar allow karein"); stopSelf(); return
             }
-            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || failures > 3) {
-                try { recognizer?.destroy() } catch (_: Exception) { }
-                recognizer = null
-            }
-            restart(if (failures > 3) 3000 else 400)
+            Log.i(TAG, "recognizer error $error (failures=$failures)")
+            // Busy / client / audio / server-disconnected errors leave the
+            // recognizer broken; a fresh one fixes it. Never give up.
+            if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) recreateRecognizer()
+            restart(when {
+                failures == 0 -> 250
+                failures <= 3 -> 600
+                failures <= 10 -> 2000
+                else -> 5000
+            })
         }
 
         override fun onResults(results: Bundle?) {
+            gotCallback = true
+            main.removeCallbacks(watchdog)
+            if (stopped) return
             val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
             lastHeard = texts.firstOrNull().orEmpty().replace(wakeWord, " ").trim()
             failures = 0
@@ -168,8 +226,16 @@ class ZoyaListenService : Service() {
             }
             val cmd = texts.asSequence().mapNotNull { ScreenCommand.parse(it) }.firstOrNull()
             Log.i(TAG, "heard=$texts cmd=$cmd")
+            val followUp = followUpUntil > System.currentTimeMillis()
             if (cmd != null) handle(cmd)
-            else texts.firstOrNull { wakeWord.containsMatchIn(it) }?.let { askZoya(it.replace(wakeWord, " ").trim(), false) }
+            else {
+                val woken = texts.firstOrNull { wakeWord.containsMatchIn(it) }
+                when {
+                    woken != null -> askZoya(woken.replace(wakeWord, " ").trim(), false)
+                    // Answer to Zoya's question ("haan", "nahi") without saying "Zoya".
+                    followUp && first.isNotBlank() -> { followUpUntil = 0; askZoya(first.trim(), false) }
+                }
+            }
             restart(if (cmd != null) 700 else 250)
         }
     }
@@ -180,7 +246,8 @@ class ZoyaListenService : Service() {
     private fun askZoya(question: String, withScreen: Boolean) {
         if (question.isBlank()) return
         val screen = if (withScreen) ZoyaScreenService.instance?.screenText().orEmpty() else ""
-        muteUntil = System.currentTimeMillis() + 15000
+        // Short pause for the reply; Zoya's speech sets its own pause (listenPause).
+        muteUntil = System.currentTimeMillis() + 6000
         if (!MainActivity.askFromBackground(question, screen)) {
             muteUntil = 0
             toast("Zoya app band hai, ek baar Zoya kholo")
@@ -195,7 +262,7 @@ class ZoyaListenService : Service() {
             }
             is ScreenCommand.Stop -> {
                 if (ZoyaPhoneAgent.running) { ZoyaPhoneAgent.stop(); toast("Kaam rok rahi hoon") }
-                else { toast("Zoya ne sunna band kiya"); stopSelf() }
+                else { toast("Zoya ne sunna band kiya"); setUserStopped(this, true); stopSelf() }
             }
             is ScreenCommand.OpenApp -> {
                 val ok = AppLauncher.open(this, cmd.name)
@@ -215,8 +282,8 @@ class ZoyaListenService : Service() {
         stopped = true
         running = false
         main.removeCallbacks(listenRunnable)
-        try { recognizer?.destroy() } catch (_: Exception) { }
-        recognizer = null
+        main.removeCallbacks(watchdog)
+        recreateRecognizer()
         ZoyaScreenService.instance?.setGlow(false)
         super.onDestroy()
     }
@@ -232,7 +299,6 @@ object AppLauncher {
         val best = apps.map { it to ScreenMatch.score(it.loadLabel(pm).toString(), want) }
             .filter { it.second > 0 }.maxByOrNull { it.second }?.first ?: return false
         val launch = pm.getLaunchIntentForPackage(best.activityInfo.packageName) ?: return false
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try { context.startActivity(launch); true } catch (_: Exception) { false }
+        return try { ZoyaScreenService.launch(context, launch) } catch (_: Exception) { false }
     }
 }
