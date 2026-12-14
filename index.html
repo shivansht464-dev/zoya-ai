@@ -304,7 +304,7 @@
             <button id="saveKhushiTokenBtn" type="button" class="px-3 py-2 rounded-lg bg-pink-400/20 border border-pink-400/40 text-pink-100 text-xs font-semibold">Save &amp; check</button>
             <button id="clearKhushiTokenBtn" type="button" class="px-3 py-2 rounded-lg bg-slate-700/40 border border-slate-500/30 text-slate-300 text-xs">Hatao</button>
           </div>
-          <p id="khushiVoiceStatus" class="text-[11px] text-slate-400 mt-1">Natural voice sirf Android app (APK) mein chalti hai.</p>
+          <p id="khushiVoiceStatus" class="text-[11px] text-slate-400 mt-1">Free Swara natural awaaz Android app (APK) mein apne aap chalti hai. Khushi token optional hai.</p>
         </div>
         <div class="rounded-xl border border-cyan-400/25 bg-cyan-500/5 p-3">
           <p class="text-xs font-semibold text-cyan-200 mb-1">Screen control (bolkar scroll / click)</p>
@@ -2845,7 +2845,7 @@ Lambe, kai steps wale phone kaam ke liye user bol sakta hai "agent <kaam>" (jais
         const refresh = () => {
           if (!native || typeof native.agentStatus !== 'function') return;
           const st = phoneAgentStatus();
-          if (statusEl) statusEl.textContent = st.khushiVoice ? '✅ Khushi ki natural awaaz ON hai.' : 'Token nahi hai, abhi phone ki awaaz chal rahi hai.';
+          if (statusEl) statusEl.textContent = st.khushiVoice ? '✅ Khushi token saved. Khushi na chale to free Swara awaaz apne aap chalegi.' : '✅ Free Swara natural awaaz ON hai (koi token nahi chahiye). Khushi token optional hai.';
         };
         const saveBtn = document.getElementById('saveKhushiTokenBtn');
         if (saveBtn) saveBtn.addEventListener('click', () => {

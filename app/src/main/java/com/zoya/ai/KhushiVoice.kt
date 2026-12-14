@@ -20,7 +20,12 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
- * Natural female voice for Zoya from the user's own Khushi Warm Voice server.
+ * Natural female voice for Zoya. Order: the user's Khushi Warm Voice server
+ * (when a token works), else the free Microsoft Edge neural voice
+ * "Swara" (hi-IN-SwaraNeural, no key or server needed, see EdgeTts), else
+ * the caller falls back to Android TTS.
+ *
+ * Khushi details:
  * The app token comes built into the APK (CI injects it from the GitHub secret
  * KHUSHI_APP_TOKEN, never committed). A token saved in Zoya Settings overrides it.
  * Replies are spoken sentence by sentence: the next sentence is fetched while
@@ -69,6 +74,13 @@ class KhushiVoice(private val context: Context) {
     private fun token(): String =
         prefs.getString(KEY_TOKEN, "").orEmpty().ifBlank { BuildConfig.KHUSHI_TOKEN.trim() }
     fun hasToken(): Boolean = token().isNotBlank()
+    /** Natural voice is on unless the user picked the Android voice. */
+    fun available(): Boolean = true
+    fun edgeVoice(): String = prefs.getString("edge_voice", EdgeTts.DEFAULT_VOICE).orEmpty().ifBlank { EdgeTts.DEFAULT_VOICE }
+    /** Khushi server is skipped for a while after it fails, so replies don't wait on it. */
+    @Volatile private var khushiPausedUntil = 0L
+
+    init { EdgeTts.log = { Log.w(TAG, it) } }
     fun voiceName(): String = prefs.getString(KEY_VOICE, "Leda").orEmpty().ifBlank { "Leda" }
 
     fun clearToken() { prefs.edit().remove(KEY_TOKEN).apply() }
@@ -123,7 +135,6 @@ class KhushiVoice(private val context: Context) {
         onDone: () -> Unit,
         onFail: (remainingText: String) -> Unit
     ): Boolean {
-        if (!hasToken()) return false
         val chunks = splitSentences(text)
         if (chunks.isEmpty()) return false
         val myGen = ++generation
@@ -172,6 +183,29 @@ class KhushiVoice(private val context: Context) {
     }
 
     private fun fetch(text: String, voice: String): ByteArray? {
+        if (hasToken() && System.currentTimeMillis() > khushiPausedUntil) {
+            fetchKhushi(text, voice)?.let { return it }
+        }
+        return fetchEdge(text)
+    }
+
+    private fun fetchEdge(text: String): ByteArray? {
+        val v = edgeVoice()
+        val cf = cacheFile("edge|$v", text)
+        try {
+            if (cf != null && cf.exists() && cf.length() > 100) {
+                cf.setLastModified(System.currentTimeMillis())
+                return cf.readBytes()
+            }
+        } catch (_: Exception) { }
+        val audio = try { EdgeTts.synthesize(text, v) } catch (e: Exception) { Log.e(TAG, "edge voice: ${e.message}"); null }
+        if (audio != null && cf != null && text.length <= 200) {
+            try { cf.writeBytes(audio); trimCache() } catch (_: Exception) { }
+        }
+        return audio
+    }
+
+    private fun fetchKhushi(text: String, voice: String): ByteArray? {
         val cf = cacheFile(voice, text)
         try {
             if (cf != null && cf.exists() && cf.length() > 100) {
@@ -184,8 +218,8 @@ class KhushiVoice(private val context: Context) {
         return try {
             val c = URL(TTS_URL).openConnection() as HttpURLConnection
             c.requestMethod = "POST"
-            c.connectTimeout = 10000
-            c.readTimeout = 30000
+            c.connectTimeout = 6000
+            c.readTimeout = 15000
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("X-App-Token", token)
             c.doOutput = true
@@ -199,6 +233,8 @@ class KhushiVoice(private val context: Context) {
                 if (bo.size() > 100) out = bo.toByteArray()
             } else {
                 Log.e(TAG, "Khushi server HTTP $code")
+                // Wrong token / no credits / server down: use the free voice for a while.
+                khushiPausedUntil = System.currentTimeMillis() + if (code == 401 || code == 403 || code == 402) 30 * 60_000L else 3 * 60_000L
             }
             c.disconnect()
             if (out != null && cf != null && text.length <= 200) {
@@ -207,6 +243,7 @@ class KhushiVoice(private val context: Context) {
             out?.let { withWavHeader(it) }
         } catch (e: Exception) {
             Log.e(TAG, "Khushi fetch failed: ${e.message}")
+            khushiPausedUntil = System.currentTimeMillis() + 3 * 60_000L
             null
         }
     }
@@ -263,7 +300,8 @@ class KhushiVoice(private val context: Context) {
                     done.countDown()
                 }
             }
-            val maxMs = data.size / 40L + 8000L
+            // Safety cap only: MP3 (Edge) is ~6 bytes/ms, PCM ~48 bytes/ms.
+            val maxMs = data.size / 5L + 8000L
             val t0 = System.currentTimeMillis()
             while (!done.await(200, TimeUnit.MILLISECONDS)) {
                 if (myGen != generation) break

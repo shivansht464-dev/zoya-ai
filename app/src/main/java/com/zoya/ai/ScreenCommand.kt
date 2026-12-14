@@ -20,6 +20,12 @@ sealed class ScreenCommand {
     object Stop : ScreenCommand()
     /** "screen par kya hai", "kiska message khula hai", "ye padho" */
     object ReadScreen : ScreenCommand()
+    /** "Rahul ko message karo ki kal milte hain"; contact null = the chat open on screen. */
+    data class SendMessage(val contact: String?, val text: String) : ScreenCommand()
+    /** "arijit singh likh ke open karo": type in the search box, then open the result. */
+    data class SearchOpen(val query: String) : ScreenCommand()
+    /** "WhatsApp mein Rahul ki chat kholo": open the app, then tap that name. */
+    data class OpenIn(val app: String, val target: String) : ScreenCommand()
 
     companion object {
         private val devanagari = listOf(
@@ -48,9 +54,20 @@ sealed class ScreenCommand {
             "वाली" to "wali", "की" to "ki", "का" to "ka", "फोटो" to "photo", "गाना" to "gaana", "रील" to "reel", "बटन" to "button"
         )
 
+        private val devanagariFirst = listOf(
+            "करके" to "karke", "कर के" to "kar ke", "लिखकर" to "likhkar", "लिख कर" to "likh kar", "लिख के" to "likh ke",
+            "भेज दो" to "bhej do", "भेज दीजिए" to "bhej do", "भेजो" to "bhejo", "भेजें" to "bhejo", "भेजना" to "bhejo",
+            "मेसेज" to "message", "मैसेज" to "message", "मसेज" to "message", "व्हाट्सऐप" to "whatsapp", "वॉट्सऐप" to "whatsapp",
+            "वाट्सएप" to "whatsapp", "वॉट्सएप" to "whatsapp", "एसएमएस" to "sms", "सेंड" to "send", "प्ले" to "play",
+            "चलाओ" to "chalao", "चला दो" to "chalao", "चालू" to "chalu", "सर्च" to "search"
+        )
+        private val devanagariWords = listOf("कि" to "ki", "के" to "ke", "में" to "mein", "मे" to "me", "लिख" to "likh", "भेज" to "bhej", "से" to "se")
+
         fun normalize(raw: String): String {
             var t = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase().trim()
+            for ((k, v) in devanagariFirst) t = t.replace(Normalizer.normalize(k, Normalizer.Form.NFKC), v)
             for ((k, v) in devanagari) t = t.replace(Normalizer.normalize(k, Normalizer.Form.NFKC), v)
+            for ((k, v) in devanagariWords) t = t.replace(Regex("(?<![\\p{L}\\p{M}])" + Regex.escape(k) + "(?![\\p{L}\\p{M}])"), v)
             t = t.replace(Regex("[।,!?.]+"), " ").replace(Regex("\\s+"), " ").trim()
             t = t.replace(Regex("^(hey |ok |hi )?zoya\\s+"), "")
                 .replace(Regex("\\s*please$"), "").replace(Regex("^please\\s*"), "").trim()
@@ -71,6 +88,45 @@ sealed class ScreenCommand {
         private const val NOUN = "(?:video|videos|result|option|link|item|post|chat|chats|message|msg|contact|photo|image|pic|song|gaana|gana|reel|button|row|card|channel|app|story|email|mail|notification|group)"
         private const val CLICK = "(?:click|tap|dabao|press|touch)"
 
+        private const val SEND = "(?:bhejo|bhej do|bhej dena|send karo|send kar do|send|likh kar bhejo|likh ke bhejo|likhkar bhejo|likh kar send karo)"
+
+        /** Message text from the original words, so Hindi stays in Hindi script. */
+        private fun rawText(raw: String, fallback: String): String {
+            if (!Translit.hasDevanagari(raw)) return fallback
+            val r = raw.trim()
+            Regex("\\s(?:कि|ki)\\s+(.+)$").find(r)?.let { return it.groupValues[1].trim() }
+            Regex("(?:को|ko)\\s+(?:मैसेज|मेसेज|message|व्हाट्सऐप|whatsapp)?\\s*(.+?)\\s+(?:भेजो|भेज दो|भेजें|send करो|सेंड करो|लिख कर भेजो|लिखकर भेजो)$").find(r)?.let { return it.groupValues[1].trim() }
+            return fallback
+        }
+
+        private fun cleanContact(c: String): String =
+            c.replace(Regex("^(?:whatsapp|sms)\\s+(?:par|pe|mein|me|se)\\s+"), "").replace(Regex("^(?:mere|meri|mera)\\s+"), "").trim()
+
+        /** "Rahul ko message karo ki kal milte hain", "mummy ko hello bhejo", "message bhejo main aa raha hoon". */
+        fun parseMessage(s: String, raw: String): SendMessage? {
+            var m = Regex("^(.+?)\\s+ko\\s+(?:(?:whatsapp|sms)\\s+(?:par|pe)\\s+)?(?:message|msg|whatsapp|sms)(?:\\s+(?:karo|kar do|kardo|kar|bhejo|bhej do|send karo|likho|likh kar bhejo|likh ke bhejo))?(?:\\s+(?:ki|ke|that))?\\s+(.+)$").find(s)
+            if (m != null) {
+                val text = m.groupValues[2].replace(Regex("\\s+$SEND$"), "").trim()
+                val contact = cleanContact(m.groupValues[1])
+                if (text.isNotEmpty() && contact.isNotEmpty()) return SendMessage(contact, rawText(raw, text))
+            }
+            m = Regex("^(.+?)\\s+ko\\s+(.+?)\\s+(?:$SEND|message karo|message kar do)$").find(s)
+            if (m != null) {
+                val contact = cleanContact(m.groupValues[1])
+                val text = m.groupValues[2].replace(Regex("^(?:message|msg)\\s+"), "").trim()
+                if (text.isNotEmpty() && contact.isNotEmpty() && text !in setOf("call", "photo", "video", "location")) return SendMessage(contact, rawText(raw, text))
+            }
+            // The chat already open on screen.
+            m = Regex("^(?:message|msg|reply)\\s+(?:bhejo|likho|send karo|karo|likh kar bhejo|likh ke bhejo|kar do)\\s+(?:ki\\s+)?(.+)$").find(s)
+                ?: Regex("^(.+?)\\s+(?:likh kar bhejo|likh ke bhejo|likhkar bhejo|likh kar send karo|likh ke send karo|type karke bhejo)$").find(s)
+                ?: Regex("^send\\s+(.+)$").find(s)
+            if (m != null) {
+                val text = m.groupValues[1].trim()
+                if (text.isNotEmpty()) return SendMessage(null, rawText(raw, text))
+            }
+            return null
+        }
+
         fun parse(raw: String?): ScreenCommand? {
             val s = normalize(raw ?: "")
             if (s.isEmpty()) return null
@@ -82,6 +138,19 @@ sealed class ScreenCommand {
             if (Regex("^recent(?:s| apps)?$DO$").matches(s)) return Recents
 
             if (Regex("(?:screen|scrin)\\s+(?:par|pe|mein|me)\\s+kya|kiska message|kiski chat|kiska chat|kya likha hai|^(?:ye|screen)\\s+(?:padho|padh kar sunao)$|^padh kar sunao$|^screen padho$").containsMatchIn(s)) return ReadScreen
+
+            parseMessage(s, raw ?: "")?.let { return it }
+
+            // "arijit singh likh ke open karo", "lofi search karke chalao"
+            m = Regex("^(.+?)\\s+(?:likh|likho|type|search)(?:\\s*(?:ke|kar|karke|kar ke|karo aur|kar do aur|kar aur|aur))?\\s+(?:open|kholo|khol do|khol|chalao|chalu|play)(?:\\s+(?:karo|kar do|kardo|kar))?$").find(s)
+                ?: Regex("^(?:search|likh|likho|type)(?:\\s+(?:karo|kar))?\\s+(.+?)\\s+(?:aur|phir)\\s+(?:open|kholo|khol do|chalao|play)(?:\\s+(?:karo|kar do))?$").find(s)
+            if (m != null) return SearchOpen(m.groupValues[1].trim())
+
+            // "whatsapp mein rahul ki chat kholo", "instagram par virat ki profile kholo"
+            m = Regex("^(\\S+(?:\\s\\S+)?)\\s+(?:mein|me|par|pe)\\s+(.+?)(?:\\s+(?:ki|ka|ke)\\s+(?:chat|message|msg|group|profile|video|photo|channel))?(?:\\s+(?:ko|par|pe))?\\s+(?:kholo|open karo|open kar do|open|khol do|khol|click karo|tap karo|dabao)$").find(s)
+            if (m != null && m.groupValues[1] !in setOf("screen", "home", "upar", "neeche")) {
+                return OpenIn(m.groupValues[1].removeSuffix(" app").trim(), m.groupValues[2].trim())
+            }
 
             // Scroll: "neeche scroll karo", "scroll down", "aur neeche", "upar jao"
             if (s.contains("scroll") || Regex("^(?:aur\\s+|thoda\\s+)*(?:neeche|upar)$DO$").matches(s)) {

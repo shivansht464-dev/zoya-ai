@@ -11,8 +11,8 @@ android {
         applicationId 'com.zoya.ai'
         minSdk 24
         targetSdk 35
-        versionCode 12
-        versionName '2.0'
+        versionCode 13
+        versionName '2.1'
         // Built-in Khushi voice token, injected by CI from the GitHub secret
         // KHUSHI_APP_TOKEN. Never committed; empty when the secret is absent.
         def khushiToken = (System.getenv('KHUSHI_APP_TOKEN') ?: '').trim().replace('\\', '').replace('"', '')
@@ -75,5 +75,6 @@ tasks.named('preBuild') { dependsOn('syncWebAssets') }
 
 dependencies {
     implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     testImplementation 'junit:junit:4.13.2'
 }

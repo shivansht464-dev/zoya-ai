@@ -63,4 +63,26 @@ class ScreenCommandTest {
         assertNull(p(""))
         assertNull(p("main theek hoon"))
     }
+    @Test fun messages() {
+        assertEquals(ScreenCommand.SendMessage("rahul", "kal milte hain"), p("Rahul ko message karo ki kal milte hain"))
+        assertEquals(ScreenCommand.SendMessage("mummy", "main aa raha hoon"), p("Zoya mummy ko message bhejo main aa raha hoon"))
+        assertEquals(ScreenCommand.SendMessage("rahul", "hello"), p("rahul ko hello bhejo"))
+        assertEquals(ScreenCommand.SendMessage("rahul", "hi bhai"), p("whatsapp par rahul ko message karo hi bhai"))
+        assertEquals(ScreenCommand.SendMessage("राहुल", "मैं आ रहा हूं"), p("ज़ोया राहुल को मैसेज करो कि मैं आ रहा हूं"))
+        assertEquals(ScreenCommand.SendMessage("मम्मी", "खाना खा लिया"), p("मम्मी को खाना खा लिया भेज दो"))
+        assertEquals(ScreenCommand.SendMessage(null, "ok done"), p("message bhejo ok done"))
+        assertEquals(ScreenCommand.SendMessage(null, "good night"), p("good night likh kar bhejo"))
+        assertNull((p("rahul ko call karo") as? ScreenCommand.SendMessage))
+    }
+
+    @Test fun searchOpenAndOpenIn() {
+        assertEquals(ScreenCommand.SearchOpen("arijit singh"), p("arijit singh likh ke open karo"))
+        assertEquals(ScreenCommand.SearchOpen("lofi"), p("lofi search karke chalao"))
+        assertEquals(ScreenCommand.SearchOpen("lofi"), p("लोफी सर्च करके चलाओ".replace("लोफी", "lofi")))
+        assertEquals(ScreenCommand.SearchOpen("lofi"), p("search karo lofi aur kholo"))
+        assertEquals(ScreenCommand.OpenIn("whatsapp", "rahul"), p("WhatsApp mein Rahul ki chat kholo"))
+        assertEquals(ScreenCommand.OpenIn("settings", "wifi"), p("settings mein wifi par click karo"))
+        assertEquals(ScreenCommand.Click("login"), p("login par click karo"))
+        assertEquals(ScreenCommand.ReadScreen, p("screen par kya hai"))
+    }
 }

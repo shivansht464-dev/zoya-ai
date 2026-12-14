@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         // Natural female voice (Khushi Warm Voice server) first; Android TTS
         // speaks whatever the server could not (no token, offline, error).
         val kv = khushiVoice
-        if (kv != null && kv.hasToken() && request.voiceStyle != "android") {
+        if (kv != null && kv.available() && request.voiceStyle != "android") {
             try { textToSpeech?.stop() } catch (_: Exception) { }
             lastUtteranceId = null
             val started = kv.speak(
@@ -737,6 +737,8 @@ class MainActivity : Activity() {
             when (cmd) {
                 // Writing/searching inside Zoya is normal chat ("ek kavita likho").
                 is ScreenCommand.Type, is ScreenCommand.Search -> return "{\"handled\":false}"
+                // "message bhejo ..." without a name inside Zoya is normal chat too.
+                is ScreenCommand.SendMessage -> if (cmd.contact == null) return "{\"handled\":false}"
                 is ScreenCommand.Stop -> {
                     if (!ZoyaListenService.running) return "{\"handled\":false}"
                     ZoyaListenService.setUserStopped(this@MainActivity, true)
@@ -763,7 +765,7 @@ class MainActivity : Activity() {
                 mainHandler.postDelayed({
                     val svc = ZoyaScreenService.instance
                     if (svc == null) toastNative("Zoya Screen Control abhi connect nahi hua, dobara try karo")
-                    else svc.execute(cmd) { ok, msg -> if (!ok) toastNative(msg) }
+                    else svc.execute(cmd) { ok, msg -> if (!ok || cmd is ScreenCommand.SendMessage) toastNative(msg) }
                 }, 900)
             }
             return out(true, "Theek hai, pichhli screen par kar rahi hoon. Ab wahin bolte raho.")

@@ -137,6 +137,9 @@ class ZoyaScreenService : AccessibilityService() {
                 is ScreenCommand.ClickNth -> clickNth(cmd.index, callback)
                 is ScreenCommand.Type -> typeText(cmd.text, false, callback)
                 is ScreenCommand.Search -> typeText(cmd.query, true, callback)
+                is ScreenCommand.SearchOpen -> searchOpen(cmd.query, callback)
+                is ScreenCommand.OpenIn -> openIn(cmd.app, cmd.target, callback)
+                is ScreenCommand.SendMessage -> MessageSender.send(this, cmd.contact, cmd.text, callback)
                 else -> callback(false, "Ye kaam screen par nahi hota")
             }
         } catch (e: Exception) {
@@ -225,24 +228,115 @@ class ZoyaScreenService : AccessibilityService() {
     }
 
     // ----- click -----
-    private fun clickText(target: String, cb: (Boolean, String) -> Unit) {
-        val want = target.lowercase().trim()
+    private fun clickText(target: String, cb: (Boolean, String) -> Unit) = clickAny(listOf(target), cb)
+
+    /**
+     * Taps the element that best matches any of the heard versions of a name
+     * (the recognizer gives several: "राहुल", "Rahul", "rahul ki"). Hindi words
+     * are matched to English labels by sound (Translit / ScreenMatch).
+     */
+    fun clickAny(targets: List<String>, cb: (Boolean, String) -> Unit) {
+        val wants = targets.map { it.lowercase().trim() }.filter { it.isNotEmpty() }.distinct()
+        if (wants.isEmpty()) { cb(false, "Kis par click karna hai?"); return }
+        val node = findByText(wants)
+        val shown = targets.first()
+        if (node == null) { cb(false, "Screen par \"$shown\" nahi mila"); return }
+        cb(clickNode(node), "\"$shown\" par click kiya")
+    }
+
+    private fun findByText(wants: List<String>, minScore: Int = 30): AccessibilityNodeInfo? {
         var best: AccessibilityNodeInfo? = null
         var bestScore = 0
         walk(appRoot()) { n ->
-            if (!n.isVisibleToUser) return@walk
+            if (!n.isVisibleToUser || n.isEditable) return@walk
             val label = ((n.text?.toString() ?: "") + " " + (n.contentDescription?.toString() ?: "")).lowercase().trim()
-            if (label.isEmpty()) return@walk
-            var score = ScreenMatch.score(label, want)
+            if (label.isEmpty() || label.length > 200) return@walk
+            var score = wants.maxOf { ScreenMatch.score(label, it) }
             if (score > 0 && (n.isClickable || n.parent?.isClickable == true)) score += 5
             if (score > bestScore) { bestScore = score; best = n }
         }
-        val node = best
-        if (node == null) { cb(false, "Screen par \"$target\" nahi mila"); return }
-        cb(clickNode(node), "\"$target\" par click kiya")
+        return if (bestScore >= minScore) best else null
     }
 
-    private fun clickNth(index: Int, cb: (Boolean, String) -> Unit) {
+    /** "arijit singh likh ke open karo": search, then open the matching / first result. */
+    private fun searchOpen(query: String, cb: (Boolean, String) -> Unit) {
+        typeText(query, true) { ok, msg ->
+            if (!ok) { cb(false, msg); return@typeText }
+            main.postDelayed({
+                val node = findByText(listOf(query.lowercase()), 40)
+                if (node != null) cb(clickNode(node), "\"$query\" khol diya")
+                else clickNth(1) { ok2, _ -> cb(ok2, if (ok2) "\"$query\" ka pehla result khola" else "\"$query\" search kiya, result nahi mila") }
+            }, 2200)
+        }
+    }
+
+    /** "WhatsApp mein Rahul ki chat kholo": open the app, wait, tap the name. */
+    private fun openIn(app: String, target: String, cb: (Boolean, String) -> Unit) {
+        if (!AppLauncher.open(this, app)) {
+            clickAny(listOf(target)) { ok, msg -> cb(ok, if (ok) msg else "$app app nahi mila") }
+            return
+        }
+        fun attempt(left: Int) {
+            main.postDelayed({
+                val node = findByText(listOf(target.lowercase()), 40)
+                when {
+                    node != null -> cb(clickNode(node), "$app mein \"$target\" khola")
+                    left > 0 -> attempt(left - 1)
+                    else -> typeText(target, true) { ok, _ ->
+                        if (!ok) { cb(false, "$app khula, par \"$target\" nahi mila"); return@typeText }
+                        main.postDelayed({
+                            val n2 = findByText(listOf(target.lowercase()), 40)
+                            if (n2 != null) cb(clickNode(n2), "$app mein \"$target\" khola")
+                            else cb(false, "$app khula, par \"$target\" nahi mila")
+                        }, 1800)
+                    }
+                }
+            }, if (left == 2) 2200L else 1200L)
+        }
+        attempt(2)
+    }
+
+    // ----- messages -----
+    private val sendLabel = Regex("^(send|send message|send sms|भेजें|भेजो|bhejen|भेजें बटन)$", RegexOption.IGNORE_CASE)
+
+    /** Send / भेजें button of the chat on screen (WhatsApp, Messages, Telegram, Instagram). */
+    fun findSendButton(): AccessibilityNodeInfo? {
+        var found: AccessibilityNodeInfo? = null
+        walk(appRoot()) { n ->
+            if (found != null || !n.isVisibleToUser) return@walk
+            val desc = n.contentDescription?.toString()?.trim().orEmpty()
+            val text = n.text?.toString()?.trim().orEmpty()
+            val id = n.viewIdResourceName.orEmpty().substringAfterLast('/').lowercase()
+            if (sendLabel.matches(desc) || sendLabel.matches(text) || id == "send" || id.startsWith("send_btn") ||
+                id.startsWith("send_button") || id == "send_message_button" || id == "compose_message_send") found = n
+        }
+        return found
+    }
+
+    fun tapSend(): Boolean = findSendButton()?.let { clickNode(it) } ?: false
+
+    /** Types [text] in the chat on screen and presses Send. */
+    fun sendHere(text: String, cb: (Boolean, String) -> Unit) {
+        val field = findEditable()
+        if (field == null) { cb(false, "Message likhne ki jagah nahi mili. Pehle chat kholo."); return }
+        if (field.isPassword) { cb(false, "Password field mein nahi likhungi"); return }
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle()
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) { cb(false, "Likh nahi paayi"); return }
+        fun press(left: Int) {
+            main.postDelayed({
+                when {
+                    tapSend() -> cb(true, "Message bhej diya")
+                    left > 0 -> press(left - 1)
+                    else -> cb(false, "Message likh diya, Send button nahi mila. Send dabao.")
+                }
+            }, 500)
+        }
+        press(3)
+    }
+
+    fun clickNth(index: Int, cb: (Boolean, String) -> Unit) {
         val h = resources.displayMetrics.heightPixels
         val w = resources.displayMetrics.widthPixels
         val items = mutableListOf<Pair<Rect, AccessibilityNodeInfo>>()
@@ -341,7 +435,7 @@ class ZoyaScreenService : AccessibilityService() {
         } else cb(true, "\"$text\" likh diya")
     }
 
-    private fun findEditable(): AccessibilityNodeInfo? {
+    fun findEditable(): AccessibilityNodeInfo? {
         val root = appRoot() ?: return null
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null && focused.isEditable) return focused
@@ -442,23 +536,6 @@ class ZoyaScreenService : AccessibilityService() {
             count++
             visit(n)
             for (i in n.childCount - 1 downTo 0) n.getChild(i)?.let { stack.addLast(it) }
-        }
-    }
-}
-
-/** Pure text matching for "X par click karo"; unit tested. */
-object ScreenMatch {
-    fun score(label: String, want: String): Int {
-        val l = label.lowercase().trim()
-        val w = want.lowercase().trim()
-        if (w.isEmpty() || l.isEmpty()) return 0
-        return when {
-            l == w -> 100
-            l.startsWith(w) -> 80
-            Regex("\\b" + Regex.escape(w) + "\\b").containsMatchIn(l) -> 60
-            l.contains(w) -> 40
-            w.split(" ").filter { it.length > 2 }.let { words -> words.isNotEmpty() && words.all { l.contains(it) } } -> 30
-            else -> 0
         }
     }
 }

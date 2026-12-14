@@ -227,7 +227,16 @@ class ZoyaListenService : Service() {
             val cmd = texts.asSequence().mapNotNull { ScreenCommand.parse(it) }.firstOrNull()
             Log.i(TAG, "heard=$texts cmd=$cmd")
             val followUp = followUpUntil > System.currentTimeMillis()
-            if (cmd != null) handle(cmd)
+            if (cmd is ScreenCommand.SendMessage && !texts.any { wakeWord.containsMatchIn(it) }) {
+                // Never send a message because of TV/background talk: it needs "Zoya ...".
+                toast("Message bhejne ke liye 'Zoya' bolkar shuru karo")
+            } else if (cmd is ScreenCommand.Click) {
+                // Try every version the recognizer heard ("राहुल", "Rahul", "Rahul ki").
+                val targets = listOf(cmd.target) + texts.mapNotNull { (ScreenCommand.parse(it) as? ScreenCommand.Click)?.target }
+                val svc = ZoyaScreenService.instance
+                if (svc == null) toast("Settings > Accessibility mein Zoya Screen Control ON karein")
+                else svc.clickAny(targets.distinct()) { ok, msg -> if (!ok) toast(msg) else Log.i(TAG, msg) }
+            } else if (cmd != null) handle(cmd)
             else {
                 val woken = texts.firstOrNull { wakeWord.containsMatchIn(it) }
                 when {
@@ -265,8 +274,16 @@ class ZoyaListenService : Service() {
                 else { toast("Zoya ne sunna band kiya"); setUserStopped(this, true); stopSelf() }
             }
             is ScreenCommand.OpenApp -> {
-                val ok = AppLauncher.open(this, cmd.name)
-                toast(if (ok) "${cmd.name} khol rahi hoon" else "${cmd.name} app nahi mila")
+                if (AppLauncher.open(this, cmd.name)) { toast("${cmd.name} khol rahi hoon"); return }
+                // Not an app: maybe a name/button on screen ("Rahul kholo", "Downloads kholo").
+                val svc = ZoyaScreenService.instance
+                if (svc == null) { toast("${cmd.name} app nahi mila"); return }
+                svc.clickAny(listOf(cmd.name)) { ok, _ -> if (!ok) toast("\"${cmd.name}\" na app mila, na screen par") }
+            }
+            is ScreenCommand.SendMessage, is ScreenCommand.SearchOpen, is ScreenCommand.OpenIn -> {
+                val svc = ZoyaScreenService.instance
+                if (svc == null) { toast("Settings > Accessibility mein Zoya Screen Control ON karein"); return }
+                svc.execute(cmd) { ok, msg -> toast(msg); Log.i(TAG, "$cmd -> $ok $msg") }
             }
             else -> {
                 val svc = ZoyaScreenService.instance

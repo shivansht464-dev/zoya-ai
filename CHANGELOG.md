@@ -8,6 +8,22 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 2.1 (13) — Hindi-name taps, messages, search-and-open, free Swara voice
+
+- Taps by name now work when you speak Hindi: "राहुल पर क्लिक करो" finds
+  "Rahul" on screen (sound-alike matching, all recognizer alternatives tried).
+- New: "Zoya, Rahul ko message karo ki kal milte hain" / "mummy ko hello bhejo"
+  finds the contact, opens the WhatsApp chat (SMS if no WhatsApp) and presses
+  Send. Weak name matches only fill the message so you press Send yourself.
+  "message bhejo ..." / "... likh kar bhejo" sends in the chat on screen.
+  Sending always needs the wake word "Zoya" so background talk never sends.
+- New: "arijit singh likh ke open karo" / "lofi search karke chalao" types in
+  the search box and opens the result; "WhatsApp mein Rahul ki chat kholo".
+- "X kholo" taps X on screen when X is not an app.
+- Voice: free natural female voice Swara (Microsoft Edge neural voice
+  hi-IN-SwaraNeural) built in, no server/token/key. The Khushi server is
+  still used first when its token works and is skipped for a while when it fails.
+
 ## 2.0 (12) — Tap, mic and call fixes
 
 - Taps now hit like a real finger at the element's visible centre (works in
