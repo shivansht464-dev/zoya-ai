@@ -3,8 +3,8 @@
   "short_name": "Zoya AI",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#060B14",
-  "theme_color": "#060B14",
+  "background_color": "#0B0C10",
+  "theme_color": "#0B0C10",
   "orientation": "portrait",
   "icons": [
     {
