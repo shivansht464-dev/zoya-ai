@@ -59,24 +59,31 @@ class ZoyaScreenService : AccessibilityService() {
 
     private val main = Handler(Looper.getMainLooper())
     private var glow: View? = null
+    private var ball: ZoyaBall? = null
+
+    /** Shows or hides the floating Zoya ball (setting + whether Zoya is on screen). */
+    fun refreshBall() { ball?.refresh() }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         Log.i(TAG, "screen service connected")
         if (ZoyaListenService.running) setGlow(true)
+        ball = ZoyaBall(this).also { it.refresh() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { }
     override fun onInterrupt() { }
 
     override fun onDestroy() {
+        ball?.hide(); ball = null
         setGlow(false)
         if (instance === this) instance = null
         super.onDestroy()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        ball?.hide(); ball = null
         setGlow(false)
         if (instance === this) instance = null
         return super.onUnbind(intent)

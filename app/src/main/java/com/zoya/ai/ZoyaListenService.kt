@@ -96,6 +96,7 @@ class ZoyaListenService : Service() {
             running = true
             stopped = false
             ZoyaScreenService.instance?.setGlow(true)
+            ZoyaMood.listening(false)
             main.post(listenRunnable)
         }
         return START_NOT_STICKY
@@ -168,15 +169,17 @@ class ZoyaListenService : Service() {
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
+            ZoyaMood.listening(false)
             // Ready: give the user up to 20 s more to finish speaking.
             main.removeCallbacks(watchdog); main.postDelayed(watchdog, 20000)
         }
         override fun onBeginningOfSpeech() {
+            ZoyaMood.listening(true)
             main.removeCallbacks(watchdog); main.postDelayed(watchdog, 25000)
         }
-        override fun onRmsChanged(rmsdB: Float) { }
+        override fun onRmsChanged(rmsdB: Float) { ZoyaMood.level(rmsdB) }
         override fun onBufferReceived(buffer: ByteArray?) { }
-        override fun onEndOfSpeech() { }
+        override fun onEndOfSpeech() { ZoyaMood.listening(false) }
         override fun onPartialResults(partialResults: Bundle?) { }
         override fun onEvent(eventType: Int, params: Bundle?) { }
 
@@ -257,8 +260,10 @@ class ZoyaListenService : Service() {
         val screen = if (withScreen) ZoyaScreenService.instance?.screenText().orEmpty() else ""
         // Short pause for the reply; Zoya's speech sets its own pause (listenPause).
         muteUntil = System.currentTimeMillis() + 6000
+        ZoyaMood.thinking()
         if (!MainActivity.askFromBackground(question, screen)) {
             muteUntil = 0
+            ZoyaMood.doneSpeaking()
             toast("Zoya app band hai, ek baar Zoya kholo")
         }
     }
@@ -302,6 +307,7 @@ class ZoyaListenService : Service() {
         main.removeCallbacks(watchdog)
         recreateRecognizer()
         ZoyaScreenService.instance?.setGlow(false)
+        ZoyaMood.idle()
         super.onDestroy()
     }
 }

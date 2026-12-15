@@ -8,6 +8,19 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 2.3 (15) — Floating Zoya ball
+
+- New floating Zoya ball on every screen outside the app (accessibility
+  overlay, no extra permission; needs Zoya Screen Control ON).
+- Tap the ball: mic turns on and your next words go straight to Zoya (no need
+  to say "Zoya"). Tap while she talks: she stops. Hold: opens Zoya. Drag to
+  move; it sticks to the nearest side.
+- The ball has a little face and colour that follow Zoya's mood from what she
+  says: calm, happy, love, sad, excited, caring. It shows listening ripples,
+  grows with your voice, orbits dots while thinking, moves its mouth while
+  speaking, and sleeps when Zoya isn't listening.
+- Settings: "Floating Zoya ball" switch to turn it off.
+
 ## 2.2 (14) — New natural voice server
 
 - Zoya's natural female voice now comes from the new Zoya Warm Hindi Voice

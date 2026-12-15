@@ -89,6 +89,12 @@ class MainActivity : Activity() {
             return true
         }
 
+        /** Floating ball tap while Zoya talks: stop speaking. */
+        fun stopSpeakingFromOutside() {
+            val a = current ?: return
+            a.runOnUiThread { a.stopSpeakingNow() }
+        }
+
         /** Progress / result of the AI phone agent -> chat (window.onZoyaAgentUpdate). */
         fun agentUpdate(status: String, message: String) {
             val a = current ?: return
@@ -190,6 +196,7 @@ class MainActivity : Activity() {
                         override fun onDone(utteranceId: String?) {
                             runOnUiThread {
                                 if (utteranceId != null && utteranceId == lastUtteranceId && ::webView.isInitialized) {
+                                    ZoyaMood.doneSpeaking()
                                     webView.evaluateJavascript("window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()", null)
                                 }
                             }
@@ -211,6 +218,7 @@ class MainActivity : Activity() {
     }
 
     private fun reportTtsError(message: String) {
+        ZoyaMood.doneSpeaking()
         runOnUiThread {
             if (::webView.isInitialized) {
                 val quoted = JSONObject.quote(message)
@@ -220,6 +228,7 @@ class MainActivity : Activity() {
     }
 
     private fun speakNow(request: SpeechRequest) {
+        ZoyaMood.speaking(request.text)
         // Natural female voice (Khushi Warm Voice server) first; Android TTS
         // speaks whatever the server could not (no token, offline, error).
         val kv = khushiVoice
@@ -229,7 +238,7 @@ class MainActivity : Activity() {
             val started = kv.speak(
                 request.text,
                 onStart = { evalJs("window.onZoyaNativeTtsStart && window.onZoyaNativeTtsStart()") },
-                onDone = { evalJs("window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()") },
+                onDone = { ZoyaMood.doneSpeaking(); evalJs("window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()") },
                 onFail = { rest -> speakWithAndroidTts(request.copy(text = rest)) }
             )
             if (started) return
@@ -445,16 +454,17 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun stopSpeaking() {
-            runOnUiThread {
-                pendingSpeech = null
-                lastUtteranceId = null
-                khushiVoice?.stop()
-                textToSpeech?.stop()
-                if (::webView.isInitialized) webView.evaluateJavascript(
-                    "window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()", null
-                )
-            }
+            runOnUiThread { stopSpeakingNow() }
         }
+
+        /** Floating Zoya ball over other apps (on by default). */
+        @JavascriptInterface
+        fun setFloatingBall(on: Boolean) {
+            ZoyaBall.setEnabled(this@MainActivity, on)
+        }
+
+        @JavascriptInterface
+        fun floatingBallEnabled(): Boolean = ZoyaBall.enabled(this@MainActivity)
 
         @JavascriptInterface
         fun stopListening() {
@@ -997,16 +1007,31 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         isOnScreen = true
+        ZoyaBall.appOnScreen = true
+        ZoyaScreenService.instance?.refreshBall()
         systemRecognizerOpen = false
         evalJs("window.onZoyaResume && window.onZoyaResume()")
     }
 
     override fun onPause() {
         isOnScreen = false
+        ZoyaBall.appOnScreen = false
+        ZoyaScreenService.instance?.refreshBall()
         // Leaving Zoya (home button, another app, a call): keep listening in
         // the background. This must start now, while Zoya is still visible.
         if (!isChangingConfigurations && !systemRecognizerOpen) autoStartListening(fromUser = false)
         super.onPause()
+    }
+
+    private fun stopSpeakingNow() {
+        pendingSpeech = null
+        lastUtteranceId = null
+        khushiVoice?.stop()
+        textToSpeech?.stop()
+        ZoyaMood.doneSpeaking()
+        if (::webView.isInitialized) webView.evaluateJavascript(
+            "window.onZoyaNativeTtsDone && window.onZoyaNativeTtsDone()", null
+        )
     }
 
     private fun evalJs(script: String) {

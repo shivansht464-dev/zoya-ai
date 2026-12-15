@@ -306,6 +306,13 @@
           </div>
           <p id="khushiVoiceStatus" class="text-[11px] text-slate-400 mt-1">Free Swara natural awaaz Android app (APK) mein apne aap chalti hai. Khushi token optional hai.</p>
         </div>
+        <div class="rounded-xl border border-violet-400/25 bg-violet-500/5 p-3">
+          <label class="flex items-center justify-between gap-3 text-xs font-semibold text-violet-200" for="floatingBallToggle">
+            <span>Floating Zoya ball</span>
+            <input id="floatingBallToggle" type="checkbox" class="w-5 h-5 accent-violet-400" checked />
+          </label>
+          <p class="text-[11px] text-slate-400 mt-1">App ke bahar har screen par Zoya ka ball dikhega. Tap karo to mic on, seedha bolo. Zoya bol rahi ho to tap karke rok do. Daba kar rakho to Zoya khulegi. Ball ka rang aur chehra Zoya ke mood ke saath badalta hai. Iske liye Screen Control ON hona chahiye.</p>
+        </div>
         <div class="rounded-xl border border-cyan-400/25 bg-cyan-500/5 p-3">
           <p class="text-xs font-semibold text-cyan-200 mb-1">Screen control (bolkar scroll / click)</p>
           <p class="text-[11px] text-slate-400 mb-2">ON karne ke baad Zoya doosre apps mein bhi sunegi. Bolo: "neeche scroll karo", "Wikipedia par click karo", "pehle video par click karo", "peeche jao", "hello likho", "band karo".</p>
@@ -2866,6 +2873,15 @@ Lambe, kai steps wale phone kaam ke liye user bol sakta hai "agent <kaam>" (jais
           try { native && native.clearKhushiToken && native.clearKhushiToken(); } catch (e) {}
           refresh();
         });
+        const ballToggle = document.getElementById('floatingBallToggle');
+        if (ballToggle) {
+          try { if (native && typeof native.floatingBallEnabled === 'function') ballToggle.checked = !!native.floatingBallEnabled(); } catch (e) {}
+          ballToggle.addEventListener('change', () => {
+            if (!native || typeof native.setFloatingBall !== 'function') { showToast('Floating ball sirf Android app mein chalta hai.'); return; }
+            try { native.setFloatingBall(ballToggle.checked); } catch (e) {}
+            showToast(ballToggle.checked ? 'Floating ball ON. App se bahar jaakar dekho.' : 'Floating ball band.');
+          });
+        }
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refresh(); refreshScreenControlStatus(); } });
         refresh();
         const screenResult = (ok, message) => { showToast(message); refreshScreenControlStatus(); };
