@@ -119,7 +119,7 @@ class ZoyaBall(private val svc: AccessibilityService) {
     private val prefs = svc.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     private val density = svc.resources.displayMetrics.density
-    private val size = (84 * density).toInt()
+    private val size = (100 * density).toInt()
     private var view: ZoyaBallView? = null
     private var lp: WindowManager.LayoutParams? = null
 
@@ -259,21 +259,26 @@ class ZoyaBall(private val svc: AccessibilityService) {
     }
 }
 
-/** The glowing orb with Zoya's little face. Colour and face follow her feeling. */
+/** Zoya's glossy glass-bubble orb with a cute face, matching the app icon. Colour and face follow her feeling. */
 @SuppressLint("ViewConstructor")
 class ZoyaBallView(context: Context) : View(context) {
     private val d = resources.displayMetrics.density
     private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val irisPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d }
+    private val ink = Color.parseColor("#3A1452")
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 2.4f * d
+        color = ink; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = 2.4f * d
     }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
-    private val shine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 70 }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.FILL }
+    private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+    private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 11f * d; isFakeBoldText = true }
     private val rect = RectF()
     private val path = Path()
+    private val rotM = android.graphics.Matrix()
     private val start = SystemClock.uptimeMillis()
 
     init {
@@ -281,13 +286,16 @@ class ZoyaBallView(context: Context) : View(context) {
         setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
-    private fun colors(f: ZoyaFeelings.Feeling): Pair<Int, Int> = when (f) {
-        ZoyaFeelings.Feeling.CALM -> Color.parseColor("#9BE7FF") to Color.parseColor("#5B5BF0")
-        ZoyaFeelings.Feeling.HAPPY -> Color.parseColor("#FFE9A0") to Color.parseColor("#F59E0B")
-        ZoyaFeelings.Feeling.LOVE -> Color.parseColor("#FFC2E2") to Color.parseColor("#E1306C")
-        ZoyaFeelings.Feeling.SAD -> Color.parseColor("#C7D2FE") to Color.parseColor("#475A86")
-        ZoyaFeelings.Feeling.EXCITED -> Color.parseColor("#FFD0F7") to Color.parseColor("#B026FF")
-        ZoyaFeelings.Feeling.CARING -> Color.parseColor("#C6F7E2") to Color.parseColor("#0F9D8A")
+    /** light centre, main body, iridescent accent */
+    private data class Palette(val light: Int, val mid: Int, val accent: Int)
+
+    private fun colors(f: ZoyaFeelings.Feeling): Palette = when (f) {
+        ZoyaFeelings.Feeling.CALM -> Palette(Color.parseColor("#FCE8FF"), Color.parseColor("#B57CFF"), Color.parseColor("#5EE7FF"))
+        ZoyaFeelings.Feeling.HAPPY -> Palette(Color.parseColor("#FFF6DC"), Color.parseColor("#FFB46B"), Color.parseColor("#FF7BAC"))
+        ZoyaFeelings.Feeling.LOVE -> Palette(Color.parseColor("#FFE4F2"), Color.parseColor("#FF6FB5"), Color.parseColor("#C77DFF"))
+        ZoyaFeelings.Feeling.SAD -> Palette(Color.parseColor("#E8EDFF"), Color.parseColor("#8EA2E8"), Color.parseColor("#7FD3FF"))
+        ZoyaFeelings.Feeling.EXCITED -> Palette(Color.parseColor("#FFE6FC"), Color.parseColor("#D36BFF"), Color.parseColor("#FF5FD2"))
+        ZoyaFeelings.Feeling.CARING -> Palette(Color.parseColor("#E6FFF6"), Color.parseColor("#5ED6B5"), Color.parseColor("#7CC8FF"))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -298,7 +306,7 @@ class ZoyaBallView(context: Context) : View(context) {
         val sleeping = !listeningService && (state == ZoyaMood.State.IDLE || state == ZoyaMood.State.LISTENING || state == ZoyaMood.State.HEARING)
         if (sleeping) state = ZoyaMood.State.IDLE
         val feeling = ZoyaMood.feeling
-        val (inner, outer) = colors(feeling)
+        val pal = colors(feeling)
 
         val cx = width / 2f
         val cy = height / 2f
@@ -312,10 +320,12 @@ class ZoyaBallView(context: Context) : View(context) {
         }
         val r = 22f * d * (1f + breathe + voice + bounce)
 
-        // Soft glow
-        val glowR = r * 1.75f
+        // Soft two-tone glow behind the bubble
+        val glowR = r * 1.8f
+        val ga = if (sleeping) 80 else 170
         glowPaint.shader = RadialGradient(cx, cy, glowR,
-            intArrayOf(withAlpha(outer, if (sleeping) 70 else 150), withAlpha(outer, 0)), null, Shader.TileMode.CLAMP)
+            intArrayOf(withAlpha(pal.mid, ga), withAlpha(pal.accent, ga / 3), withAlpha(pal.accent, 0)),
+            floatArrayOf(0.45f, 0.75f, 1f), Shader.TileMode.CLAMP)
         canvas.drawCircle(cx, cy, glowR, glowPaint)
 
         // Listening ripples
@@ -323,29 +333,67 @@ class ZoyaBallView(context: Context) : View(context) {
             val speed = if (state == ZoyaMood.State.HEARING) 1.6f else 0.8f
             for (i in 0..1) {
                 val ph = ((t * speed + i * 0.5f) % 1f)
-                ringPaint.color = withAlpha(inner, ((1f - ph) * 170).toInt())
-                canvas.drawCircle(cx, cy, r * (1.02f + ph * 0.62f), ringPaint)
+                ringPaint.color = withAlpha(if (i == 0) pal.accent else pal.mid, ((1f - ph) * 190).toInt())
+                canvas.drawCircle(cx, cy, r * (1.04f + ph * 0.62f), ringPaint)
             }
         }
 
-        // Orb
-        orbPaint.shader = RadialGradient(cx - r * 0.35f, cy - r * 0.4f, r * 1.5f,
-            intArrayOf(inner, outer, darker(outer)), floatArrayOf(0f, 0.65f, 1f), Shader.TileMode.CLAMP)
-        orbPaint.alpha = if (sleeping) 215 else 255
+        // Glass bubble body
+        orbPaint.shader = RadialGradient(cx - r * 0.2f, cy - r * 0.3f, r * 1.25f,
+            intArrayOf(pal.light, blend(pal.light, pal.mid, 0.55f), pal.mid, blend(pal.mid, ink, 0.25f)),
+            floatArrayOf(0f, 0.45f, 0.8f, 1f), Shader.TileMode.CLAMP)
+        orbPaint.alpha = if (sleeping) 225 else 255
         canvas.drawCircle(cx, cy, r, orbPaint)
-        rect.set(cx - r * 0.62f, cy - r * 0.8f, cx - r * 0.05f, cy - r * 0.42f)
-        canvas.drawOval(rect, shine)
+
+        // Slowly turning iridescent swirl (pink / violet / cyan like the icon)
+        irisPaint.shader = android.graphics.SweepGradient(cx, cy,
+            intArrayOf(withAlpha(pal.accent, 0), withAlpha(pal.accent, 120), withAlpha(Color.parseColor("#FF8AD8"), 90),
+                withAlpha(pal.mid, 0), withAlpha(pal.accent, 0)), null).also {
+            rotM.setRotate((t * 25f) % 360f, cx, cy); it.setLocalMatrix(rotM)
+        }
+        canvas.drawCircle(cx, cy, r, irisPaint)
+
+        // Bright rim
+        rimPaint.strokeWidth = r * 0.07f
+        rimPaint.shader = android.graphics.SweepGradient(cx, cy,
+            intArrayOf(Color.WHITE, withAlpha(pal.accent, 230), withAlpha(Color.WHITE, 120), withAlpha(pal.accent, 230), Color.WHITE), null)
+        rimPaint.alpha = if (sleeping) 150 else 230
+        canvas.drawCircle(cx, cy, r - rimPaint.strokeWidth / 2f, rimPaint)
+
+        // Glossy highlights
+        rect.set(cx - r * 0.7f, cy - r * 0.82f, cx - r * 0.02f, cy - r * 0.3f)
+        shinePaint.shader = android.graphics.LinearGradient(rect.left, rect.top, rect.left, rect.bottom,
+            withAlpha(Color.WHITE, 190), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP)
+        canvas.save(); canvas.rotate(-25f, rect.centerX(), rect.centerY()); canvas.drawOval(rect, shinePaint); canvas.restore()
+        white.alpha = 220
+        canvas.drawCircle(cx - r * 0.55f, cy - r * 0.1f, r * 0.06f, white)
+        white.alpha = 255
 
         drawFace(canvas, cx, cy, r, t, state, feeling, sleeping)
+
+        // Twinkling sparkles and a tiny heart when she's happy
+        if (!sleeping) {
+            for (i in 0..2) {
+                val tw = (sin(t * 2.4f + i * 2.1f) + 1f) / 2f
+                val a = -0.9f + i * 2.3f
+                star(canvas, cx + cos(a) * r * 1.38f, cy + sin(a) * r * 1.38f, (1.6f + tw * 2.2f) * d, (tw * 230).toInt())
+            }
+            if (feeling == ZoyaFeelings.Feeling.LOVE || feeling == ZoyaFeelings.Feeling.HAPPY) {
+                val ph = (t * 0.45f) % 1f
+                white.color = Color.parseColor("#FFC1DC"); white.alpha = ((1f - ph) * 255).toInt()
+                heart(canvas, cx + r * 0.92f, cy - r * (0.85f + ph * 0.5f), r * 0.16f, white)
+                white.color = Color.WHITE; white.alpha = 255
+            }
+        }
 
         // Thinking dots orbit around her
         if (state == ZoyaMood.State.THINKING) {
             for (i in 0..2) {
                 val a = t * 3.2f + i * 0.55f
-                fill.alpha = 230 - i * 60
-                canvas.drawCircle(cx + cos(a) * r * 1.28f, cy + sin(a) * r * 1.28f, (2.6f - i * 0.4f) * d, fill)
+                white.alpha = 230 - i * 60
+                canvas.drawCircle(cx + cos(a) * r * 1.3f, cy + sin(a) * r * 1.3f, (2.6f - i * 0.4f) * d, white)
             }
-            fill.alpha = 255
+            white.alpha = 255
         }
         if (sleeping) {
             val ph = (t * 0.5f) % 1f
@@ -358,45 +406,62 @@ class ZoyaBallView(context: Context) : View(context) {
 
     private fun drawFace(c: Canvas, cx: Float, cy: Float, r: Float, t: Float,
                          state: ZoyaMood.State, f: ZoyaFeelings.Feeling, sleeping: Boolean) {
-        val ex = r * 0.34f
+        val ex = r * 0.36f
         val lookUp = if (state == ZoyaMood.State.THINKING) -r * 0.08f else 0f
-        val ey = cy - r * 0.12f + lookUp
-        val e = r * 0.12f
+        val ey = cy - r * 0.06f + lookUp
+        val e = r * 0.13f
         val blink = !sleeping && (t % 4.2f) > 4.05f
-        line.strokeWidth = 2.4f * d * (r / (22f * d))
+        line.strokeWidth = 2.2f * d * (r / (22f * d))
         for (side in listOf(-1f, 1f)) {
             val x = cx + side * ex
             when {
-                sleeping || blink -> c.drawLine(x - e, ey, x + e, ey, line)
-                f == ZoyaFeelings.Feeling.LOVE -> heart(c, x, ey, e * 1.25f)
-                f == ZoyaFeelings.Feeling.HAPPY || f == ZoyaFeelings.Feeling.EXCITED -> {
-                    rect.set(x - e, ey - e * 0.6f, x + e, ey + e * 1.2f)
+                sleeping || blink -> {
+                    // closed, relaxed eyes curving down
+                    rect.set(x - e, ey - e * 0.9f, x + e, ey + e * 0.5f)
+                    c.drawArc(rect, 20f, 140f, false, line)
+                }
+                f == ZoyaFeelings.Feeling.LOVE -> {
+                    fill.color = Color.parseColor("#E0245E"); heart(c, x, ey, e * 1.3f, fill); fill.color = ink
+                }
+                f == ZoyaFeelings.Feeling.HAPPY || f == ZoyaFeelings.Feeling.EXCITED || f == ZoyaFeelings.Feeling.CALM && state == ZoyaMood.State.SPEAKING -> {
+                    // smiling closed eyes with little lashes, like the icon
+                    rect.set(x - e, ey - e * 0.7f, x + e, ey + e * 1.1f)
                     c.drawArc(rect, 200f, 140f, false, line)
+                    val lx = x + side * e * 0.95f
+                    c.drawLine(lx, ey - e * 0.05f, lx + side * e * 0.45f, ey - e * 0.4f, line)
                 }
                 f == ZoyaFeelings.Feeling.SAD -> {
-                    c.drawCircle(x, ey + e * 0.2f, e * 0.75f, fill)
+                    eye(c, x, ey + e * 0.2f, e * 0.8f)
                     c.drawLine(x - side * e * 1.1f, ey - e * 1.0f, x + side * e * 0.9f, ey - e * 1.7f, line)
                 }
-                else -> c.drawCircle(x, ey, e * 0.85f, fill)
+                else -> eye(c, x, ey, e)
             }
         }
-        // Cheeks when happy / in love
-        if (!sleeping && (f == ZoyaFeelings.Feeling.LOVE || f == ZoyaFeelings.Feeling.HAPPY || f == ZoyaFeelings.Feeling.EXCITED)) {
-            fill.color = Color.parseColor("#FF7BAC"); fill.alpha = 110
-            c.drawCircle(cx - r * 0.55f, cy + r * 0.12f, r * 0.11f, fill)
-            c.drawCircle(cx + r * 0.55f, cy + r * 0.12f, r * 0.11f, fill)
-            fill.color = Color.WHITE; fill.alpha = 255
+        // Rosy cheeks
+        if (!sleeping || f != ZoyaFeelings.Feeling.SAD) {
+            val strong = f == ZoyaFeelings.Feeling.LOVE || f == ZoyaFeelings.Feeling.HAPPY || f == ZoyaFeelings.Feeling.EXCITED
+            val cr = r * 0.17f
+            for (side in listOf(-1f, 1f)) {
+                val bx = cx + side * r * 0.58f; val by = cy + r * 0.2f
+                white.shader = RadialGradient(bx, by, cr, intArrayOf(withAlpha(Color.parseColor("#FF5C9A"), if (strong) 170 else 110),
+                    withAlpha(Color.parseColor("#FF5C9A"), 0)), null, Shader.TileMode.CLAMP)
+                c.drawCircle(bx, by, cr, white)
+            }
+            white.shader = null
         }
 
-        val my = cy + r * 0.3f
-        val mw = r * 0.28f
+        val my = cy + r * 0.32f
+        val mw = r * 0.22f
         when {
             state == ZoyaMood.State.SPEAKING -> {
-                val open = r * (0.05f + 0.13f * abs(sin(t * 13f)) * (0.6f + 0.4f * abs(sin(t * 3.7f))))
-                rect.set(cx - mw * 0.75f, my - open, cx + mw * 0.75f, my + open)
+                val open = r * (0.05f + 0.12f * abs(sin(t * 13f)) * (0.6f + 0.4f * abs(sin(t * 3.7f))))
+                rect.set(cx - mw * 0.8f, my - open, cx + mw * 0.8f, my + open)
                 c.drawOval(rect, fill)
+                fill.color = Color.parseColor("#FF7BA6")
+                rect.set(cx - mw * 0.45f, my, cx + mw * 0.45f, my + open * 0.9f)
+                c.drawOval(rect, fill); fill.color = ink
             }
-            sleeping -> c.drawCircle(cx, my, r * 0.05f, fill)
+            sleeping -> c.drawCircle(cx, my, r * 0.045f, fill)
             state == ZoyaMood.State.THINKING -> c.drawLine(cx - mw * 0.5f, my, cx + mw * 0.3f, my - r * 0.04f, line)
             f == ZoyaFeelings.Feeling.SAD -> {
                 rect.set(cx - mw, my, cx + mw, my + mw * 1.2f)
@@ -407,26 +472,47 @@ class ZoyaBallView(context: Context) : View(context) {
                 c.drawArc(rect, 0f, 180f, true, fill)
             }
             state == ZoyaMood.State.HEARING -> {
-                rect.set(cx - mw * 0.45f, my - r * 0.07f, cx + mw * 0.45f, my + r * 0.07f)
+                rect.set(cx - mw * 0.4f, my - r * 0.06f, cx + mw * 0.4f, my + r * 0.06f)
                 c.drawOval(rect, fill)
             }
             else -> {
-                val wide = if (f == ZoyaFeelings.Feeling.HAPPY || f == ZoyaFeelings.Feeling.LOVE) 1.15f else 0.85f
+                val wide = if (f == ZoyaFeelings.Feeling.HAPPY || f == ZoyaFeelings.Feeling.LOVE) 1.15f else 0.9f
                 rect.set(cx - mw * wide, my - mw * 0.9f, cx + mw * wide, my + mw * 0.6f)
                 c.drawArc(rect, 20f, 140f, false, line)
             }
         }
     }
 
-    private fun heart(c: Canvas, x: Float, y: Float, s: Float) {
+    /** Big shiny dark eye with sparkle highlights */
+    private fun eye(c: Canvas, x: Float, y: Float, e: Float) {
+        rect.set(x - e * 0.78f, y - e, x + e * 0.78f, y + e)
+        c.drawOval(rect, fill)
+        white.alpha = 240; c.drawCircle(x + e * 0.25f, y - e * 0.4f, e * 0.32f, white)
+        white.alpha = 180; c.drawCircle(x - e * 0.25f, y + e * 0.4f, e * 0.14f, white)
+        white.alpha = 255
+    }
+
+    private fun star(c: Canvas, x: Float, y: Float, s: Float, a: Int) {
+        path.reset()
+        path.moveTo(x, y - s)
+        path.quadTo(x, y, x + s, y); path.quadTo(x, y, x, y + s)
+        path.quadTo(x, y, x - s, y); path.quadTo(x, y, x, y - s)
+        path.close()
+        white.alpha = a.coerceIn(0, 255); c.drawPath(path, white); white.alpha = 255
+    }
+
+    private fun heart(c: Canvas, x: Float, y: Float, s: Float, p: Paint) {
         path.reset()
         path.moveTo(x, y + s * 0.85f)
         path.cubicTo(x - s * 1.4f, y - s * 0.1f, x - s * 0.6f, y - s * 1.1f, x, y - s * 0.35f)
         path.cubicTo(x + s * 0.6f, y - s * 1.1f, x + s * 1.4f, y - s * 0.1f, x, y + s * 0.85f)
         path.close()
-        c.drawPath(path, fill)
+        c.drawPath(path, p)
     }
 
     private fun withAlpha(color: Int, a: Int) = Color.argb(a.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
-    private fun darker(color: Int) = Color.rgb((Color.red(color) * 0.6f).toInt(), (Color.green(color) * 0.6f).toInt(), (Color.blue(color) * 0.6f).toInt())
+    private fun blend(a: Int, b: Int, k: Float) = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * k).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * k).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k).toInt())
 }

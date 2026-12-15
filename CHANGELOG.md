@@ -8,6 +8,11 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 2.4 (16) — New app icon + prettier floating ball
+
+- New launcher icon: glowing pink/violet/cyan glass orb with Zoya's smiling face (adaptive icon + legacy/round mipmaps for every density). Web app manifest and favicon use the same art.
+- Floating ball redrawn to match the icon: glossy glass bubble, slowly turning iridescent swirl, bright rim, soft two-tone glow, big shiny eyes / smiling lashed eyes, rosy cheeks, twinkling sparkles and a floating heart when happy or in love. Ball window enlarged to 100dp so the glow is not clipped.
+
 ## 2.3 (15) — Floating Zoya ball
 
 - New floating Zoya ball on every screen outside the app (accessibility
