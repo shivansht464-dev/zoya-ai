@@ -39,6 +39,13 @@ class TestAssetSync(unittest.TestCase):
             result = subprocess.run(["node", "--check", path], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, f"inline script {i}: {result.stderr}")
 
+    def test_command_and_pin_regex_escaping(self):
+        self.assertIn(r"\s*(.+)", INDEX)
+        self.assertIn(r"\d{4,6}", INDEX)
+        self.assertIn(r"\b", INDEX)
+        self.assertNotIn(r"\\s*", INDEX)
+        self.assertNotIn(r"\\d{4,6}", INDEX)
+
 
 class TestSecrets(unittest.TestCase):
     def test_no_hardcoded_key_shaped_secrets(self):

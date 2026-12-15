@@ -744,16 +744,16 @@
           .slice(0, 10)
           .map(entry => entry.item);
         const selected = scored.length ? scored : savedMemory.slice(-5);
-        const memory = selected.map(item => '- [' + (item.category || 'general') + '] ' + item.text).join('\\n');
+        const memory = selected.map(item => '- [' + (item.category || 'general') + '] ' + item.text).join('\n');
         const good = feedbackRecords.filter(item => item.rating === 'helpful').length;
         const bad = feedbackRecords.filter(item => item.rating === 'not_helpful').length;
         const outcomeSummary = summarizeOutcomes(taskOutcomes);
         const failedIntents = Object.entries(outcomeSummary.byIntent).filter(([, v]) => v.failed > 0).map(([k]) => k);
         return [
-          memory ? 'User-approved saved memories:\\n' + memory : '',
+          memory ? 'User-approved saved memories:\n' + memory : '',
           outcomeSummary.total ? `Recent task outcomes: ${outcomeSummary.total - outcomeSummary.failed} succeeded, ${outcomeSummary.failed} failed${failedIntents.length ? ' (failed intents: ' + failedIntents.join(', ') + ')' : ''}. Avoid repeating failed approaches; when a tool has failed before, explain and suggest an alternative.` : '',
           feedbackRecords.length ? `User feedback so far: ${good} helpful and ${bad} not helpful ratings. Adapt clarity, tone and usefulness; do not claim model training.` : ''
-        ].filter(Boolean).join('\\n\\n');
+        ].filter(Boolean).join('\n\n');
       }
       function summarizeAgentPlan(planText) {
         // Lightweight structural verification of a model-produced plan.
@@ -2412,8 +2412,8 @@ Lambe, kai steps wale phone kaam ke liye user bol sakta hai "agent <kaam>" (jais
         const masterPlan = classifyTask(prompt);
         const sysPrompt = (mode === 'agent' ? agentPrompt : chatPrompt)
           + (mode === 'agent' ? String.fromCharCode(10) + 'Master Agent routing: intent=' + masterPlan.intent + '; delegated agents=' + masterPlan.agents.join(', ') + '; allowed tools=' + masterPlan.tools.join(', ') + '. Use only these tools, ask user when confirmation is required, and verify each result.' : '')
-          + (learningContext ? '\\n\\n' + learningContext : '')
-          + (pendingScreenContext ? '\\n\\nPHONE SCREEN: user ne apni screen ke baare mein poocha hai. Uske phone par abhi ye text dikh raha hai (isi ke basis par seedha, chhota jawab do; kuch mat banao):\\n' + pendingScreenContext : '');
+          + (learningContext ? '\n\n' + learningContext : '')
+          + (pendingScreenContext ? '\n\nPHONE SCREEN: user ne apni screen ke baare mein poocha hai. Uske phone par abhi ye text dikh raha hai (isi ke basis par seedha, chhota jawab do; kuch mat banao):\n' + pendingScreenContext : '');
         pendingScreenContext = '';
 
         const recentHistory = chatHistory.slice(-8);
@@ -2931,7 +2931,7 @@ Lambe, kai steps wale phone kaam ke liye user bol sakta hai "agent <kaam>" (jais
 
         // Agent mode: plan and verify multi-step tasks; never auto-execute consequential actions.
         const lower = text.toLowerCase();
-        const rememberMatch = text.match(/^(?:remember(?: this)?|yaad rakh(?:na)?|ise yaad rakh)\\s*[:,-]?\\s*(.+)$/i);
+        const rememberMatch = text.match(/^(?:remember(?: this)?|yaad rakh(?:na)?|ise yaad rakh)\s*[:,-]?\s*(.+)$/i);
         if (rememberMatch) {
           const ok = saveMemory(rememberMatch[1]);
           const reply = ok ? 'Theek hai, maine is baat ko saved memory mein rakh liya.' : 'Is baat ko memory mein save nahi kar payi.';
@@ -2941,8 +2941,8 @@ Lambe, kai steps wale phone kaam ke liye user bol sakta hai "agent <kaam>" (jais
           setOrbState('IDLE');
           return;
         }
-        if (/^(show|view|meri)\\s*(saved )?memory$|^(meri )?yaadash dikhao$/i.test(text)) {
-          const reply = savedMemory.length ? 'Saved memories:\\n' + savedMemory.map((item, i) => (i + 1) + '. ' + item.text).join('\\n') : 'Abhi koi saved memory nahi hai.';
+        if (/^(show|view|meri)\s*(saved )?memory$|^(meri )?yaadash dikhao$/i.test(text)) {
+          const reply = savedMemory.length ? 'Saved memories:\n' + savedMemory.map((item, i) => (i + 1) + '. ' + item.text).join('\n') : 'Abhi koi saved memory nahi hai.';
           addMessage(reply, false, 'Zoya Memory');
           rememberChat(false, reply);
           speakText(reply);
@@ -2966,7 +2966,7 @@ Lambe, kai steps wale phone kaam ke liye user bol sakta hai "agent <kaam>" (jais
           return;
         }
 
-        const forgetMatch = text.match(/^(?:forget|bhool jao|memory se hatao)\\s*(.*)$/i);
+        const forgetMatch = text.match(/^(?:forget|bhool jao|memory se hatao)\s*(.*)$/i);
         if (forgetMatch) {
           const query = forgetMatch[1].trim().toLowerCase();
           if (!query) {
@@ -3022,10 +3022,10 @@ Lambe, kai steps wale phone kaam ke liye user bol sakta hai "agent <kaam>" (jais
           return;
         }
 
-        const agentExecute = text.match(/^(?:agent(?: mode)?|zoya agent|agent:)\\s+(?:execute|run|chalao|karo)\\s+(.+)$/i);
+        const agentExecute = text.match(/^(?:agent(?: mode)?|zoya agent|agent:)\s+(?:execute|run|chalao|karo)\s+(.+)$/i);
         if (agentExecute) {
           const command = agentExecute[1].trim();
-          const allowed = /^(?:(?:set )?timer\\b|time\\b|samay\\b|kitne baje\\b|date\\b|battery\\b|vibrate\\b|open\\s+(?:youtube|google|instagram|maps|gmail|spotify)\\s*)/i.test(command);
+          const allowed = /^(?:(?:set )?timer\b|time\b|samay\b|kitne baje\b|date\b|battery\b|vibrate\b|open\s+(?:youtube|google|instagram|maps|gmail|spotify)\s*)/i.test(command);
           if (!allowed) {
             const reply = 'Yeh action Agent ke safe local-tool allow-list mein nahi hai. Calls, messages, payments, SOS aur sensitive actions manually confirm karne honge.';
             addMessage(reply, false, 'Zoya Agent • Permission Check');
@@ -3549,7 +3549,7 @@ Lambe, kai steps wale phone kaam ke liye user bol sakta hai "agent <kaam>" (jais
 
       document.getElementById('savePinBtn').addEventListener('click', () => {
         const nextPin = document.getElementById('setPinInput').value.trim();
-        if (nextPin && !/^\\d{4,6}$/.test(nextPin)) {
+        if (nextPin && !/^\d{4,6}$/.test(nextPin)) {
           showToast('PIN 4 se 6 digits ka hona chahiye.');
           return;
         }
