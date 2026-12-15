@@ -8,6 +8,12 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 2.2 (14) — New natural voice server
+
+- Zoya's natural female voice now comes from the new Zoya Warm Hindi Voice
+  server (zoya-warm-hindi-voice.lovable.app). Paste its token in Settings
+  (voice token field). Without a working token the free Swara voice speaks.
+
 ## 2.1 (13) — Hindi-name taps, messages, search-and-open, free Swara voice
 
 - Taps by name now work when you speak Hindi: "राहुल पर क्लिक करो" finds

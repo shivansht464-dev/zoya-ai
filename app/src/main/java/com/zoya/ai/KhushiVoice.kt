@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
 class KhushiVoice(private val context: Context) {
 
     companion object {
-        const val TTS_URL = "https://khushi-warm-voice.lovable.app/api/public/tts"
+        const val TTS_URL = "https://zoya-warm-hindi-voice.lovable.app/api/public/tts"
         private const val PREFS = "zoya_voice"
         private const val KEY_TOKEN = "khushi_token"
         private const val KEY_VOICE = "khushi_voice"
