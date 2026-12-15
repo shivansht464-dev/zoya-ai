@@ -67,7 +67,8 @@ if (!System.getenv('RELEASE_KEYSTORE_PATH')) {
 // only, then run: python3 scripts/sync-android-assets.py
 tasks.register('syncWebAssets', Copy) {
     from(rootProject.file('index.html'), rootProject.file('sw.js'),
-         rootProject.file('manifest.json'), rootProject.file('icon.svg'))
+         rootProject.file('manifest.json'), rootProject.file('icon.svg'),
+         rootProject.file('icon-192.png'), rootProject.file('icon-512.png'))
     into(layout.projectDirectory.dir('src/main/assets'))
     outputs.upToDateWhen { false }
 }

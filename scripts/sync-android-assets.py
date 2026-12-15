@@ -15,7 +15,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "app" / "src" / "main" / "assets"
-FILES = ["index.html", "sw.js", "manifest.json", "icon.svg"]
+FILES = ["index.html", "sw.js", "manifest.json", "icon.svg", "icon-192.png", "icon-512.png"]
 
 
 def main() -> int:
