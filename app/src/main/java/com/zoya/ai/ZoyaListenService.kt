@@ -47,6 +47,9 @@ class ZoyaListenService : Service() {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("user_stopped", stopped).apply()
         }
 
+        /** The running listener, so the ball can restart a fresh listen at once. */
+        @Volatile var instance: ZoyaListenService? = null
+
         fun start(context: Context) {
             val i = Intent(context, ZoyaListenService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i) else context.startService(i)
@@ -91,7 +94,17 @@ class ZoyaListenService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { setUserStopped(this, true); stopSelf(); return START_NOT_STICKY }
-        startInForeground()
+        if (!startInForeground()) {
+            // Android refused the mic in the background; don't crash the app
+            // (that also killed screen control and the ball). Open Zoya instead.
+            running = false
+            stopSelf()
+            try {
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) { }
+            return START_NOT_STICKY
+        }
+        instance = this
         if (!running) {
             running = true
             stopped = false
@@ -102,7 +115,15 @@ class ZoyaListenService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startInForeground() {
+    /** Restart recognition right now (fresh session) after a ball tap. */
+    fun listenNow() = main.post {
+        if (stopped) return@post
+        try { recognizer?.cancel() } catch (_: Exception) { }
+        main.removeCallbacks(listenRunnable)
+        main.post(listenRunnable)
+    }
+
+    private fun startInForeground(): Boolean {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Zoya screen control", NotificationManager.IMPORTANCE_LOW))
@@ -123,10 +144,16 @@ class ZoyaListenService : Service() {
             .setContentIntent(openPi)
             .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(NOTIF_ID, n)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIF_ID, n)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "startForeground refused: ${e.message}")
+            false
         }
     }
 
@@ -303,6 +330,7 @@ class ZoyaListenService : Service() {
     override fun onDestroy() {
         stopped = true
         running = false
+        if (instance === this) instance = null
         main.removeCallbacks(listenRunnable)
         main.removeCallbacks(watchdog)
         recreateRecognizer()

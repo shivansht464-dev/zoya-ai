@@ -8,6 +8,12 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 2.5 (17) — Floating ball tap actually starts the mic
+
+- Tapping the ball outside Zoya now opens an invisible, instant screen that starts listening and closes again. Android 11+ only lets a visible app start the mic, and Android 14+ crashed the whole app (also killing screen control and the ball) when the mic service was started from the overlay.
+- The listener no longer crashes if Android refuses the mic in the background; it opens Zoya instead.
+- Tapping while Zoya is already listening restarts a fresh listen right away, so the next words are heard without "Zoya".
+
 ## 2.4 (16) — New app icon + prettier floating ball
 
 - New launcher icon: glowing pink/violet/cyan glass orb with Zoya's smiling face (adaptive icon + legacy/round mipmaps for every density). Web app manifest and favicon use the same art.

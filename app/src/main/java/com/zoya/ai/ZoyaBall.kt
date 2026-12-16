@@ -190,17 +190,20 @@ class ZoyaBall(private val svc: AccessibilityService) {
         ZoyaListenService.muteUntil = 0
         ZoyaListenService.followUpUntil = System.currentTimeMillis() + 12000
         ZoyaMood.listening(false)
-        if (!ZoyaListenService.running) {
-            try {
-                ZoyaListenService.start(svc)
-            } catch (e: Exception) {
-                // Android refused to start the mic from the background: open Zoya.
-                Log.e(TAG, "listen start failed: ${e.message}")
-                openApp()
-                return
-            }
+        if (ZoyaListenService.running) {
+            ZoyaListenService.instance?.listenNow()
+            Toast.makeText(svc, "Zoya: Haan, bolo…", Toast.LENGTH_SHORT).show()
+            return
         }
-        Toast.makeText(svc, "Zoya: Haan, bolo…", Toast.LENGTH_SHORT).show()
+        // Mic must be started from a visible screen (Android 11+), so use the
+        // invisible tap screen instead of starting the service from here.
+        try {
+            ZoyaScreenService.launch(svc, Intent(svc, ZoyaTapActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+        } catch (e: Exception) {
+            Log.e(TAG, "tap screen failed: ${e.message}")
+            openApp()
+        }
     }
 
     private fun openApp() {
