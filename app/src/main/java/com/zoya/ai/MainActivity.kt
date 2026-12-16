@@ -83,6 +83,9 @@ class MainActivity : Activity() {
         @Volatile private var current: MainActivity? = null
 
         /** Background listener -> full assistant (WebView keeps running). */
+        /** Question heard while Zoya's screen was closed; asked once the page is ready. */
+        @Volatile var pendingAsk: String? = null
+
         fun askFromBackground(question: String, screenText: String): Boolean {
             val a = current ?: return false
             a.evalJs("window.onZoyaBackgroundAsk && window.onZoyaBackgroundAsk(${JSONObject.quote(question)}, ${JSONObject.quote(screenText)})")
@@ -892,7 +895,17 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun listenPause(ms: Int) {
+            // A reply is ready: stop waiting for it (speech itself keeps the mic closed).
+            ZoyaListenService.awaitingReplyUntil = 0
             ZoyaListenService.muteUntil = System.currentTimeMillis() + ms.coerceIn(0, 60000)
+        }
+
+        /** Question from the floating ball that arrived while Zoya was closed. */
+        @JavascriptInterface
+        fun takePendingAsk(): String {
+            val q = pendingAsk.orEmpty()
+            pendingAsk = null
+            return q
         }
 
         /** Zoya asked something ("call karun?"): hear the answer without "Zoya". */

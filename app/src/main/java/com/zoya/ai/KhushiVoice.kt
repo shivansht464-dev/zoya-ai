@@ -67,7 +67,9 @@ class KhushiVoice(private val context: Context) {
     }
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val pool = Executors.newFixedThreadPool(2)
+    private val pool = Executors.newFixedThreadPool(3)
+    /** Each reply's player loop runs here, so an old reply can never block a new one. */
+    private val speakPool = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var generation = 0L
     @Volatile private var player: MediaPlayer? = null
@@ -140,12 +142,12 @@ class KhushiVoice(private val context: Context) {
         if (chunks.isEmpty()) return false
         val myGen = ++generation
         val voice = voiceName()
-        pool.submit {
+        speakPool.submit {
             var started = false
             var next: Future<ByteArray?>? = pool.submit<ByteArray?> { fetch(chunks[0], voice) }
             for (i in chunks.indices) {
                 if (myGen != generation) return@submit
-                val audio = try { next?.get(40, TimeUnit.SECONDS) } catch (_: Exception) { null }
+                val audio = awaitAudio(next, myGen)
                 next = if (i + 1 < chunks.size) pool.submit<ByteArray?> { fetch(chunks[i + 1], voice) } else null
                 if (myGen != generation) return@submit
                 if (audio == null) {
@@ -165,6 +167,18 @@ class KhushiVoice(private val context: Context) {
             main.post { if (myGen == generation) onDone() }
         }
         return true
+    }
+
+    /** Waits for a sentence's audio, but gives up at once when a newer reply starts. */
+    private fun awaitAudio(f: Future<ByteArray?>?, myGen: Long): ByteArray? {
+        if (f == null) return null
+        val end = System.currentTimeMillis() + 40_000
+        while (System.currentTimeMillis() < end) {
+            if (myGen != generation) { f.cancel(true); return null }
+            try { return f.get(250, TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { } catch (_: Exception) { return null }
+        }
+        f.cancel(true)
+        return null
     }
 
     private fun cacheFile(voice: String, text: String): File? = try {
@@ -206,7 +220,7 @@ class KhushiVoice(private val context: Context) {
 
     private fun fetch(text: String, voice: String): ByteArray? {
         inflight.remove("$voice|$text")?.let { f ->
-            try { f.get(30, TimeUnit.SECONDS)?.let { return it } } catch (_: Exception) { }
+            try { f.get(20, TimeUnit.SECONDS)?.let { return it } } catch (_: Exception) { }
         }
         return fetchDirect(text, voice)
     }
@@ -345,6 +359,7 @@ class KhushiVoice(private val context: Context) {
     fun shutdown() {
         stop()
         pool.shutdownNow()
+        speakPool.shutdownNow()
         prefetchPool.shutdownNow()
     }
 }

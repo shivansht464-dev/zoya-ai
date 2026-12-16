@@ -8,6 +8,18 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 2.7 (19) — Floating ball: Zoya answers and stops listening to herself
+
+- The mic now stays closed the whole time Zoya talks (including while her voice downloads). Before, it reopened after a guessed time, so she heard her own voice and kept talking to herself (endless listening), and on many phones opening the mic cut her voice off.
+- Her own voice picked up by the mic right after she speaks is ignored.
+- After a question the mic waits for the reply instead of restarting with beeps; if no reply comes in 30 s a message says so.
+- After Zoya answers you can reply within ~9 s without saying "Zoya" again.
+- Quiet "Zoya" wake-word listening no longer makes the ball look like it is always listening; it shows listening only after a tap or during a conversation.
+- If Android had closed Zoya, a question from the ball opens Zoya and gets answered there instead of "Zoya app band hai".
+- A new reply never waits behind an old, stopped one in the voice player.
+
+Device-untested: built and unit-tested in CI only.
+
 ## 2.6 (18) — Context memory, phone routines, faster replies
 
 Memory

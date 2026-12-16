@@ -33,6 +33,8 @@ class ZoyaTapActivity : Activity() {
         ZoyaListenService.setUserStopped(this, false)
         ZoyaListenService.muteUntil = 0
         ZoyaListenService.followUpUntil = System.currentTimeMillis() + 12000
+        ZoyaListenService.conversationAt = System.currentTimeMillis()
+        ZoyaListenService.awaitingReplyUntil = 0
         ZoyaMood.listening(false)
         try {
             ZoyaListenService.start(this)

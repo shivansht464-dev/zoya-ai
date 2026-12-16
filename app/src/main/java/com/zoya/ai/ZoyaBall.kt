@@ -49,6 +49,7 @@ object ZoyaMood {
     private val calmDown = Runnable { feeling = ZoyaFeelings.Feeling.CALM }
     private val unstick = Runnable {
         if (state == State.THINKING || state == State.SPEAKING) state = State.IDLE
+        ZoyaListenService.onSpeechEnd()
     }
 
     /** From the background listener; never interrupts thinking or speaking. */
@@ -77,12 +78,15 @@ object ZoyaMood {
         state = State.SPEAKING
         main.removeCallbacks(calmDown)
         main.removeCallbacks(unstick)
-        // Safety net in case the "done" callback never arrives.
-        main.postDelayed(unstick, 6000L + text.length * 110L)
+        // The mic stays closed for the whole time Zoya talks, so she never hears herself.
+        ZoyaListenService.onSpeechStart(text)
+        // Safety net in case the "done" callback never arrives (voice download can be slow).
+        main.postDelayed(unstick, 12000L + text.length * 120L)
     }
 
     fun doneSpeaking() {
         main.removeCallbacks(unstick)
+        ZoyaListenService.onSpeechEnd()
         if (state == State.SPEAKING) state = State.IDLE
         // Keep the feeling on her face for a while, then relax.
         main.removeCallbacks(calmDown)

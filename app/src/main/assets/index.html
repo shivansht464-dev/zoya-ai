@@ -1314,6 +1314,8 @@
         const effectiveVoiceStyle = getEffectiveVoiceStyle();
         const hasNativeTts = window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.speak === 'function';
         if ((!settings.autoSpeak && !forceSpeak) || (!hasNativeTts && !('speechSynthesis' in window))) {
+          // Reply is ready but won't be spoken: let the background mic listen again.
+          try { if (window.ZoyaNativeVoice && typeof window.ZoyaNativeVoice.listenPause === 'function') window.ZoyaNativeVoice.listenPause(300); } catch (e) {}
           setOrbState('IDLE');
           return;
         }
@@ -2607,6 +2609,14 @@
         pendingScreenContext = String(screenText || '').slice(0, 4000);
         handleCommand(question).catch(e => console.error('[ZoyaScreen] background ask failed:', e));
       };
+      // A question from the floating ball that arrived while Zoya was closed.
+      setTimeout(() => {
+        try {
+          const n = window.ZoyaNativeVoice;
+          const q = n && typeof n.takePendingAsk === 'function' ? n.takePendingAsk() : '';
+          if (q) handleCommand(q).catch(e => console.error('[ZoyaScreen] pending ask failed:', e));
+        } catch (e) {}
+      }, 1200);
 
       async function callCloudAi(prompt, mode = 'chat', onToken = null, image = null) {
         const chatPrompt = `You are ${settings.assistantName}, a warm, caring, emotionally intelligent personal AI friend for ${settings.userName}.

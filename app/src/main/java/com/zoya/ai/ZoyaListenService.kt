@@ -47,6 +47,50 @@ class ZoyaListenService : Service() {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("user_stopped", stopped).apply()
         }
 
+        /** Zoya is talking (or fetching her voice): the mic stays closed. */
+        @Volatile var zoyaTalking = false
+            private set
+        /** A question went to Zoya; the mic waits for her reply instead of beeping on. */
+        @Volatile var awaitingReplyUntil = 0L
+        @Volatile private var lastSpoken = ""
+        @Volatile private var lastSpokenEndedAt = 0L
+        /** Last time the user talked to Zoya (ball tap or "Zoya ..."): a live conversation. */
+        @Volatile var conversationAt = 0L
+
+        fun onSpeechStart(text: String) {
+            zoyaTalking = true
+            awaitingReplyUntil = 0
+            lastSpoken = text
+            instance?.pauseMic()
+        }
+
+        fun onSpeechEnd() {
+            if (!zoyaTalking) return
+            zoyaTalking = false
+            val now = System.currentTimeMillis()
+            lastSpokenEndedAt = now
+            muteUntil = maxOf(muteUntil.coerceAtMost(now + 900), now + 700)
+            // Talking with Zoya: answer her back without saying "Zoya" again (like a real chat).
+            if (now - conversationAt < 90_000) followUpUntil = maxOf(followUpUntil, now + 9000)
+            instance?.resumeMic(800)
+        }
+
+        /** Words the mic caught that are just Zoya's own voice (speaker echo). Pure; unit tested. */
+        fun isEcho(heard: String, spoken: String): Boolean {
+            fun words(t: String) = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 }
+            val h = words(heard)
+            if (h.isEmpty()) return false
+            val sp = words(spoken).toSet()
+            if (sp.isEmpty()) return false
+            val hit = h.count { it in sp }
+            return hit >= 2 && hit * 10 >= h.size * 6
+        }
+
+        fun echoOfZoya(heard: List<String>): Boolean {
+            val recent = zoyaTalking || System.currentTimeMillis() - lastSpokenEndedAt < 5000
+            return recent && heard.isNotEmpty() && heard.all { isEcho(it, lastSpoken) }
+        }
+
         /** The running listener, so the ball can restart a fresh listen at once. */
         @Volatile var instance: ZoyaListenService? = null
 
@@ -115,9 +159,22 @@ class ZoyaListenService : Service() {
         return START_NOT_STICKY
     }
 
+    /** Close the mic now (Zoya starts talking). */
+    fun pauseMic() = main.post {
+        main.removeCallbacks(listenRunnable)
+        main.removeCallbacks(watchdog)
+        try { recognizer?.cancel() } catch (_: Exception) { }
+        if (ZoyaMood.state != ZoyaMood.State.SPEAKING) ZoyaMood.idle()
+    }
+
+    /** Open the mic again shortly after Zoya finished. */
+    fun resumeMic(delayMs: Long) { if (!stopped) main.post { restart(delayMs) } }
+
     /** Restart recognition right now (fresh session) after a ball tap. */
     fun listenNow() = main.post {
         if (stopped) return@post
+        conversationAt = System.currentTimeMillis()
+        awaitingReplyUntil = 0
         try { recognizer?.cancel() } catch (_: Exception) { }
         main.removeCallbacks(listenRunnable)
         main.post(listenRunnable)
@@ -159,7 +216,17 @@ class ZoyaListenService : Service() {
 
     private fun listen() {
         if (stopped) return
-        val wait = muteUntil - System.currentTimeMillis()
+        // Never open the mic while Zoya talks or while her reply is on its way:
+        // she would hear herself, and starting the mic cuts her voice on many phones.
+        if (zoyaTalking) { restart(500); return }
+        val now = System.currentTimeMillis()
+        if (awaitingReplyUntil > 0) {
+            if (now < awaitingReplyUntil) { restart(500); return }
+            awaitingReplyUntil = 0
+            ZoyaMood.idle()
+            toast("Jawab nahi aa paya. Internet ya API key check karo, phir ball dabakar dobara bolo.")
+        }
+        val wait = muteUntil - now
         if (wait > 0) { restart(minOf(wait, 2000L) + 100); return }
         // During a phone call the mic belongs to the call; check again shortly.
         if (inPhoneCall()) { recreateRecognizer(); restart(2500); return }
@@ -196,17 +263,19 @@ class ZoyaListenService : Service() {
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
-            ZoyaMood.listening(false)
+            // Quiet "Zoya" wake-word listening keeps the ball calm; it shows
+            // listening only right after a tap or while talking with Zoya.
+            if (followUpUntil > System.currentTimeMillis()) ZoyaMood.listening(false) else ZoyaMood.idle()
             // Ready: give the user up to 20 s more to finish speaking.
             main.removeCallbacks(watchdog); main.postDelayed(watchdog, 20000)
         }
         override fun onBeginningOfSpeech() {
-            ZoyaMood.listening(true)
+            if (followUpUntil > System.currentTimeMillis()) ZoyaMood.listening(true)
             main.removeCallbacks(watchdog); main.postDelayed(watchdog, 25000)
         }
         override fun onRmsChanged(rmsdB: Float) { ZoyaMood.level(rmsdB) }
         override fun onBufferReceived(buffer: ByteArray?) { }
-        override fun onEndOfSpeech() { ZoyaMood.listening(false) }
+        override fun onEndOfSpeech() { if (followUpUntil > System.currentTimeMillis()) ZoyaMood.listening(false) else ZoyaMood.idle() }
         override fun onPartialResults(partialResults: Bundle?) { }
         override fun onEvent(eventType: Int, params: Bundle?) { }
 
@@ -236,6 +305,8 @@ class ZoyaListenService : Service() {
             main.removeCallbacks(watchdog)
             if (stopped) return
             val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+            // Zoya's own voice from the speaker: ignore it (this caused endless talking to herself).
+            if (zoyaTalking || echoOfZoya(texts)) { Log.i(TAG, "ignored echo $texts"); restart(400); return }
             lastHeard = texts.firstOrNull().orEmpty().replace(wakeWord, " ").trim()
             failures = 0
             val first = texts.firstOrNull().orEmpty()
@@ -292,13 +363,20 @@ class ZoyaListenService : Service() {
     private fun askZoya(question: String, withScreen: Boolean) {
         if (question.isBlank()) return
         val screen = if (withScreen) ZoyaScreenService.instance?.screenText().orEmpty() else ""
-        // Short pause for the reply; Zoya's speech sets its own pause (listenPause).
-        muteUntil = System.currentTimeMillis() + 6000
+        conversationAt = System.currentTimeMillis()
+        followUpUntil = 0
+        // Mic waits (no beeping restarts) until Zoya's reply starts; gives up after 30 s.
+        awaitingReplyUntil = System.currentTimeMillis() + 30000
         ZoyaMood.thinking()
         if (!MainActivity.askFromBackground(question, screen)) {
-            muteUntil = 0
-            ZoyaMood.doneSpeaking()
-            toast("Zoya app band hai, ek baar Zoya kholo")
+            // Zoya's screen was closed by Android: open it, it answers this question when ready.
+            MainActivity.pendingAsk = question
+            val opened = try { ZoyaScreenService.launch(this, Intent(this, MainActivity::class.java)) } catch (_: Exception) { false }
+            if (!opened) {
+                awaitingReplyUntil = 0
+                ZoyaMood.idle()
+                toast("Zoya app band hai, ek baar Zoya kholo")
+            }
         }
     }
 
