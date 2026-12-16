@@ -451,11 +451,33 @@ class ZoyaScreenService : AccessibilityService() {
         return found
     }
 
+    // ===== Script / agent verification helpers =====
+    /** Cheap fingerprint of what is on screen, to see if an action changed it. */
+    fun screenSignature(): String {
+        val root = appRoot() ?: return ""
+        val sb = StringBuilder(root.packageName?.toString().orEmpty())
+        var c = 0
+        walk(root) { n ->
+            if (c >= 160 || !n.isVisibleToUser) return@walk
+            val t = n.text ?: n.contentDescription
+            if (!t.isNullOrEmpty()) { sb.append('|').append(t.take(40)); c++ }
+            else if (n.isEditable || n.isScrollable) { sb.append("|#"); c++ }
+        }
+        return sb.toString()
+    }
+
+    fun currentPackage(): String = appRoot()?.packageName?.toString().orEmpty()
+
+    fun hasText(targets: List<String>): Boolean =
+        findByText(targets.map { it.lowercase().trim() }.filter { it.isNotEmpty() }, 40) != null
+
+    fun editableText(): String = findEditable()?.text?.toString().orEmpty()
+
     // ===== AI phone agent support (used by ZoyaPhoneAgent) =====
     class AgentSnapshot(val pkg: String, val appName: String, val text: String, val nodes: List<AccessibilityNodeInfo>)
 
     /** Numbered list of visible elements on the current screen, for the AI agent. */
-    fun agentSnapshot(maxNodes: Int = 120): AgentSnapshot {
+    fun agentSnapshot(maxNodes: Int = 90): AgentSnapshot {
         val root = appRoot() ?: return AgentSnapshot("", "", "", emptyList())
         val pkg = root.packageName?.toString().orEmpty()
         val appName = try {

@@ -14,6 +14,7 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -182,7 +183,35 @@ class KhushiVoice(private val context: Context) {
         } catch (_: Exception) { }
     }
 
+    /** Voice for sentences fetched early (while the reply is still streaming). */
+    private val prefetchPool = Executors.newSingleThreadExecutor()
+    private val inflight = ConcurrentHashMap<String, Future<ByteArray?>>()
+
+    /**
+     * Speed: called with the partial streamed reply. Fetches the first one or
+     * two complete sentences now, so speech starts the moment the reply ends.
+     * The last (maybe unfinished) sentence is never fetched.
+     */
+    fun prefetch(partialText: String) {
+        val chunks = splitSentences(partialText)
+        if (chunks.size < 2) return
+        val voice = voiceName()
+        if (inflight.size > 12) inflight.clear()
+        for (c in chunks.take(minOf(chunks.size - 1, 2))) {
+            val key = "$voice|$c"
+            if (inflight.containsKey(key)) continue
+            inflight[key] = prefetchPool.submit<ByteArray?> { fetchDirect(c, voice) }
+        }
+    }
+
     private fun fetch(text: String, voice: String): ByteArray? {
+        inflight.remove("$voice|$text")?.let { f ->
+            try { f.get(30, TimeUnit.SECONDS)?.let { return it } } catch (_: Exception) { }
+        }
+        return fetchDirect(text, voice)
+    }
+
+    private fun fetchDirect(text: String, voice: String): ByteArray? {
         if (hasToken() && System.currentTimeMillis() > khushiPausedUntil) {
             fetchKhushi(text, voice)?.let { return it }
         }
@@ -316,5 +345,6 @@ class KhushiVoice(private val context: Context) {
     fun shutdown() {
         stop()
         pool.shutdownNow()
+        prefetchPool.shutdownNow()
     }
 }

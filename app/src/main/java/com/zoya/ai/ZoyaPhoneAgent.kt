@@ -11,8 +11,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /** AI provider settings copied from the Zoya web settings (app-private storage). */
 object PhoneAgentConfig {
@@ -94,9 +92,13 @@ object PhoneAgentSafety {
 
 /**
  * AI phone agent: reads the current screen, asks the AI for the single next
- * step, does it, and repeats until the task is done, needs the user, or is
- * stopped ("stop" / "band karo"). Runs on its own thread; UI actions run on
- * the main thread through ZoyaScreenService.
+ * step, does it, verifies the screen changed, and repeats until the task is
+ * done, needs the user, or is stopped ("stop" / "band karo").
+ *
+ * Speed: simple chains ("WhatsApp kholo aur Rahul par click karo") and tasks
+ * it has done before (learned shortcuts) run as scripts without any AI call;
+ * the AI only takes over if a script step fails. Runs on its own thread; UI
+ * actions run on the main thread through ZoyaScreenService.
  */
 object ZoyaPhoneAgent {
     private const val TAG = "ZoyaAgent"
@@ -108,7 +110,7 @@ object ZoyaPhoneAgent {
     private val main = Handler(Looper.getMainLooper())
 
     private const val SYSTEM = """You are Zoya Phone Agent. You control the owner's Android phone through accessibility, one step at a time.
-Each turn you get the user's goal, your previous steps, and the current screen as a numbered list of UI elements: [index] Type "label" (abilities) @x,y.
+Each turn you get the user's goal, facts about the owner, your previous steps (with whether the screen changed), and the current screen as a numbered list of UI elements: [index] Type "label" (abilities) @x,y.
 Reply with ONLY one JSON object for the single next action, with a short "reason":
 {"reason":"...","action":"tap","index":N}
 {"reason":"...","action":"long_press","index":N}
@@ -120,26 +122,53 @@ Reply with ONLY one JSON object for the single next action, with a short "reason
 {"reason":"...","action":"done","message":"short Hinglish summary for the user"}
 {"reason":"...","action":"ask_user","message":"short Hinglish question or problem"}
 Rules:
-- To use an app, prefer open_app over hunting for its icon.
+- To use an app, prefer open_app over hunting for its icon. To find something, prefer the app's search box (type with submit=true) over long scrolling.
 - Use only indices from the CURRENT screen list.
+- Use the owner facts to resolve people and places ("mummy" may be saved under her name). Never invent facts.
 - Never type passwords, PINs or OTPs; never make payments or purchases; never delete data, change security settings or grant permissions. Use ask_user instead.
 - Only send messages, post, share or call when the goal clearly asks for it, and send exactly what the user asked.
 - If you need information the user did not give (which contact, what text), use ask_user.
-- If the screen did not change after your last action, try a different approach. Do not repeat the same failing action.
-- When the goal is achieved, use done. Keep "message" in Hinglish, under 25 words."""
+- After each step check the new screen: did it do what you expected? If "screen changed: NO", try a different approach. Do not repeat a failing action.
+- When the goal is achieved and visible on screen, use done. Keep "message" in Hinglish, under 25 words."""
+
+    /** Why the agent cannot take [goal] right now, or null when it can. */
+    fun cannotRun(ctx: Context, goal: String): String? {
+        if (running) return "Main pehle se ek kaam kar rahi hoon. Rokne ke liye 'stop' bolo."
+        if (ZoyaScreenService.instance == null) return "Settings > Accessibility mein 'Zoya Screen Control' ON karo."
+        val hasKey = PhoneAgentConfig.load(ctx).apiKey.isNotBlank()
+        if (!hasKey && RoutineStore.learned(ctx, goal) == null && QuickPlan.plan(goal) == null)
+            return "Phone agent ke liye Zoya Settings mein Gemini ya OpenAI API key daalo."
+        return null
+    }
 
     /** Starts the agent. Returns null on success, or a Hinglish error. */
     fun start(ctx: Context, goal: String): String? {
+        val g = goal.trim()
+        cannotRun(ctx, g)?.let { return it }
+        val app = ctx.applicationContext
+        val learned = RoutineStore.learned(app, g)
+        val script = learned ?: QuickPlan.plan(g)
+        launch(app, g) { loop(app, PhoneAgentConfig.load(app), g, script, learned != null) }
+        return null
+    }
+
+    /** Runs a saved routine; AI steps / failures go to the AI agent when a key is set. */
+    fun startSteps(ctx: Context, title: String, steps: List<Step>): String? {
+        if (steps.isEmpty()) return "Is routine mein koi step nahi hai."
         if (running) return "Main pehle se ek kaam kar rahi hoon. Rokne ke liye 'stop' bolo."
-        val cfg = PhoneAgentConfig.load(ctx)
-        if (cfg.apiKey.isBlank()) return "Phone agent ke liye Zoya Settings mein Gemini ya OpenAI API key daalo."
         if (ZoyaScreenService.instance == null) return "Settings > Accessibility mein 'Zoya Screen Control' ON karo."
+        val app = ctx.applicationContext
+        val goal = "$title: " + steps.mapNotNull { RoutineScript.line(it) }.joinToString("; ")
+        launch(app, goal) { loop(app, PhoneAgentConfig.load(app), goal, steps, false, title) }
+        return null
+    }
+
+    private fun launch(app: Context, goal: String, work: () -> Unit) {
         running = true
         stopRequested = false
-        val app = ctx.applicationContext
         Thread({
             try {
-                loop(app, cfg, goal.trim())
+                work()
             } catch (e: Exception) {
                 Log.e(TAG, "agent failed", e)
                 report(app, "error", "Kaam beech mein ruk gaya: ${e.message ?: "error"}")
@@ -147,21 +176,48 @@ Rules:
                 running = false
             }
         }, "zoya-phone-agent").start()
-        return null
     }
 
     fun stop() { stopRequested = true }
 
-    private fun loop(ctx: Context, cfg: PhoneAgentConfig.Cfg, goal: String) {
-        report(ctx, "start", "Kaam shuru: $goal")
+    private fun loop(ctx: Context, cfg: PhoneAgentConfig.Cfg, goal: String, script: List<Step>?, fromLearned: Boolean, title: String? = null) {
+        report(ctx, "start", "Kaam shuru: ${title ?: goal}")
         val history = mutableListOf<String>()
+        val trace = mutableListOf<Step>()
+        var learnable = title == null
+
+        // ---- Fast path: run the script without AI, verifying each step ----
+        if (script != null) {
+            val out = RoutineRunner.run(ctx, script, goal, { stopRequested }) { report(ctx, "step", it) }
+            if (stopRequested) { report(ctx, "stopped", "Theek hai, kaam rok diya."); return }
+            if (out.ok) {
+                report(ctx, "done", if (title != null) "$title poora ho gaya." else "Ho gaya! (${script.size} steps, bina AI ke)")
+                return
+            }
+            if (out.blocked) { report(ctx, "blocked", out.message); return }
+            if (fromLearned) RoutineStore.forgetLearned(ctx, goal)
+            if (cfg.apiKey.isBlank()) {
+                report(ctx, "ask", "${out.message}. AI se aage karne ke liye Settings mein API key daalo.")
+                return
+            }
+            trace.addAll(script.take(out.doneSteps))
+            script.take(out.doneSteps).forEach { history.add("script: ${RoutineScript.line(it) ?: it} -> OK") }
+            history.add(
+                if (out.needsAgent != null) "Now do this part yourself: ${out.needsAgent}" +
+                    script.drop(out.doneSteps + 1).mapNotNull { RoutineScript.line(it) }.let { if (it.isEmpty()) "" else ". Then: " + it.joinToString("; ") }
+                else "script failed: ${out.message}. Continue the goal from the current screen."
+            )
+            if (out.needsAgent != null) learnable = false
+        }
+
+        val memory = ZoyaMemory.contextFor(ctx, goal)
         var lastScreen = ""
         var sameCount = 0
         for (step in 1..MAX_STEPS) {
             if (stopRequested) { report(ctx, "stopped", "Theek hai, kaam rok diya."); return }
             val svc = ZoyaScreenService.instance
             if (svc == null) { report(ctx, "error", "Zoya Screen Control band ho gaya, Accessibility mein ON karo."); return }
-            val snap = onMain { svc.agentSnapshot() }
+            val snap = RoutineRunner.onMain { svc.agentSnapshot() }
             if (snap == null) { report(ctx, "error", "Screen padh nahi paayi."); return }
             if (PhoneAgentSafety.isBlockedPackage(snap.pkg)) {
                 report(ctx, "blocked", "${snap.appName} payment/banking app hai. Suraksha ke liye yahan aap khud kaam karein.")
@@ -172,9 +228,10 @@ Rules:
 
             val prompt = buildString {
                 append("Goal: ").append(goal).append('\n')
+                if (memory.isNotBlank()) append(memory)
                 append("Step: ").append(step).append(" of ").append(MAX_STEPS).append('\n')
                 append("Previous steps:\n")
-                if (history.isEmpty()) append("(none)\n") else history.takeLast(12).forEach { append(it).append('\n') }
+                if (history.isEmpty()) append("(none)\n") else history.takeLast(10).forEach { append(it).append('\n') }
                 if (sameCount >= 1) append("WARNING: the screen did not change after your last action. Try something different.\n")
                 append("Current app: ").append(snap.appName).append(" (").append(snap.pkg).append(")\n")
                 append("Screen elements:\n").append(snap.text.ifBlank { "(no readable elements)" })
@@ -185,31 +242,55 @@ Rules:
             if (act == null) { history.add("step $step: (AI reply was not valid JSON, reply with one JSON object)"); continue }
             val name = act.optString("action").lowercase().trim()
             when (name) {
-                "done" -> { report(ctx, "done", act.optString("message").ifBlank { "Kaam ho gaya." }); return }
+                "done" -> {
+                    if (learnable && trace.isNotEmpty() && trace.size <= 20) RoutineStore.saveLearned(ctx, goal, trace)
+                    report(ctx, "done", act.optString("message").ifBlank { "Kaam ho gaya." })
+                    return
+                }
                 "ask_user", "fail" -> { report(ctx, "ask", act.optString("message").ifBlank { "Mujhe aapki madad chahiye." }); return }
             }
+            val before = RoutineRunner.signature()
+            val node: AccessibilityNodeInfo? = snap.nodes.getOrNull(act.optInt("index", -1))
+            val nodeLabel = node?.let { n -> RoutineRunner.onMain { svc.agentLabel(n) } }.orEmpty()
             val result = perform(svc, snap, act, goal)
-            val brief = JSONObject(act.toString()).apply { remove("reason") }.toString().take(160)
-            history.add("step $step: $brief -> $result")
-            Log.i(TAG, "step $step $brief -> $result")
             if (result.startsWith("BLOCKED")) { report(ctx, "blocked", result.removePrefix("BLOCKED: ")); return }
+
+            // Verify instead of sleeping a fixed time: continue as soon as the screen settles.
+            val changed = when {
+                !result.startsWith("OK") -> false
+                name == "wait" -> { Thread.sleep(1500); true }
+                else -> RoutineRunner.waitForChange(before, if (name == "open_app") 4000L else 2500L) { stopRequested }
+            }
+            val brief = JSONObject(act.toString()).apply { remove("reason") }.toString().take(160)
+            history.add("step $step: $brief -> $result; screen changed: ${if (changed) "yes" else "NO"}")
+            Log.i(TAG, "step $step $brief -> $result changed=$changed")
+            if (result.startsWith("OK")) {
+                val learned = toStep(name, act, nodeLabel)
+                if (learned == null) { if (name != "wait") learnable = false } else trace.add(learned)
+            }
             report(ctx, "step", "Step $step: " + act.optString("reason").ifBlank { name }.take(60))
-            Thread.sleep(
-                when (name) {
-                    "wait" -> 2500L
-                    "open_app" -> 2200L
-                    else -> 1400L
-                }
-            )
         }
         report(ctx, "ask", "$MAX_STEPS steps ho gaye par kaam poora nahi hua. Ek baar aap dekh lo.")
+    }
+
+    /** Agent action -> replayable script step (labels, not screen indices). */
+    private fun toStep(name: String, a: JSONObject, label: String): Step? = when (name) {
+        "open_app" -> a.optString("app").takeIf { it.isNotBlank() }?.let { Step.Open(it) }
+        "tap", "click" -> label.takeIf { it.isNotBlank() && it.length <= 60 && !it.contains("password") && !it.endsWith("...") }?.let { Step.Tap(listOf(it)) }
+        "type" -> a.optString("text").takeIf { it.isNotBlank() }?.let { Step.TypeText(it, a.optBoolean("submit", false)) }
+        "scroll" -> Step.Scroll(when (a.optString("direction").lowercase()) {
+            "up" -> ScreenCommand.Dir.UP; "left" -> ScreenCommand.Dir.LEFT; "right" -> ScreenCommand.Dir.RIGHT; else -> ScreenCommand.Dir.DOWN
+        })
+        "back" -> Step.Back
+        "home" -> Step.Home
+        else -> null
     }
 
     private fun perform(svc: ZoyaScreenService, snap: ZoyaScreenService.AgentSnapshot, a: JSONObject, goal: String): String {
         val name = a.optString("action").lowercase().trim()
         val node: AccessibilityNodeInfo? = snap.nodes.getOrNull(a.optInt("index", -1))
         fun ok(b: Boolean) = if (b) "OK" else "FAILED"
-        return onMain {
+        return RoutineRunner.onMain {
             when (name) {
                 "tap", "click" -> {
                     if (node == null) "FAILED: index not on screen"
@@ -252,17 +333,6 @@ Rules:
         } ?: "FAILED: action timed out"
     }
 
-    private fun <T> onMain(block: () -> T): T? {
-        if (Looper.myLooper() == Looper.getMainLooper()) return block()
-        val latch = CountDownLatch(1)
-        var out: T? = null
-        main.post {
-            try { out = block() } catch (e: Exception) { Log.e(TAG, "main op failed: ${e.message}") } finally { latch.countDown() }
-        }
-        latch.await(6, TimeUnit.SECONDS)
-        return out
-    }
-
     private fun parseAction(raw: String): JSONObject? {
         val s = raw.indexOf('{')
         val e = raw.lastIndexOf('}')
@@ -274,28 +344,50 @@ Rules:
     private fun callLlm(cfg: PhoneAgentConfig.Cfg, prompt: String): String =
         if (cfg.provider.equals("OPENAI", ignoreCase = true)) openAi(cfg, prompt) else gemini(cfg, prompt)
 
+    /** Models that accepted the low-thinking setting (fast replies) on this key. */
+    private val noThinkingConfig = mutableSetOf<String>()
+
+    /** Low thinking = much faster single-step answers. Null when the model has no such setting. */
+    internal fun fastThinking(model: String): JSONObject? = when {
+        model.contains("2.5-flash") -> JSONObject().put("thinkingBudget", 0)
+        model.startsWith("gemini-3") -> JSONObject().put("thinkingLevel", "low")
+        else -> null
+    }
+
     private fun gemini(cfg: PhoneAgentConfig.Cfg, prompt: String): String {
-        val models = listOf(cfg.model, "gemini-2.5-flash", "gemini-2.5-flash-lite").filter { it.isNotBlank() }.distinct()
+        val models = listOf(cfg.model, "gemini-2.5-flash-lite", "gemini-2.5-flash").filter { it.isNotBlank() }.distinct()
         var lastErr = "Gemini error"
         for (m in models) {
-            val body = JSONObject()
-                .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM))))
-                .put("contents", JSONArray().put(JSONObject().put("role", "user")
-                    .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
-                .put("generationConfig", JSONObject().put("temperature", 0.2).put("responseMimeType", "application/json"))
-            val (code, text) = post(
-                "https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent",
-                body.toString(), mapOf("x-goog-api-key" to cfg.apiKey)
-            )
-            if (code in 200..299) {
-                val parts = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)
-                    ?.optJSONObject("content")?.optJSONArray("parts") ?: return ""
-                val sb = StringBuilder()
-                for (i in 0 until parts.length()) sb.append(parts.optJSONObject(i)?.optString("text").orEmpty())
-                return sb.toString()
+            for (fast in listOf(true, false)) {
+                val thinking = if (fast && m !in noThinkingConfig) fastThinking(m) else null
+                if (fast && thinking == null) continue
+                val gen = JSONObject().put("temperature", 0.2).put("responseMimeType", "application/json")
+                if (thinking != null) gen.put("thinkingConfig", thinking)
+                val body = JSONObject()
+                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM))))
+                    .put("contents", JSONArray().put(JSONObject().put("role", "user")
+                        .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+                    .put("generationConfig", gen)
+                val (code, text) = post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent",
+                    body.toString(), mapOf("x-goog-api-key" to cfg.apiKey)
+                )
+                if (code in 200..299) {
+                    val parts = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)
+                        ?.optJSONObject("content")?.optJSONArray("parts") ?: return ""
+                    val sb = StringBuilder()
+                    for (i in 0 until parts.length()) {
+                        val p = parts.optJSONObject(i) ?: continue
+                        if (!p.optBoolean("thought", false)) sb.append(p.optString("text"))
+                    }
+                    return sb.toString()
+                }
+                lastErr = "Gemini $code"
+                // 400 with the thinking setting: try the same model without it.
+                if (thinking != null && code == 400) { noThinkingConfig.add(m); continue }
+                break
             }
-            lastErr = "Gemini $code"
-            if (code != 404 && code != 400 && code != 403) break
+            if (!(lastErr.endsWith("404") || lastErr.endsWith("400") || lastErr.endsWith("403"))) break
         }
         throw IllegalStateException("$lastErr (API key / model check karo)")
     }
@@ -321,8 +413,8 @@ Rules:
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
-            c.connectTimeout = 15000
-            c.readTimeout = 45000
+            c.connectTimeout = 12000
+            c.readTimeout = 40000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
             for ((k, v) in headers) c.setRequestProperty(k, v)

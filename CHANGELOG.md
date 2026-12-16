@@ -8,6 +8,27 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 2.6 (18) — Context memory, phone routines, faster replies
+
+Memory
+- Auto memory: clear facts the user says about themself ("mera naam Aman hai", "meri mummy ka naam Sunita hai", "mujhe chai pasand hai", city, job, birthday, favourites, nickname) are saved on the device; a newer fact replaces the old one, like/dislike of the same thing flips. Questions, secrets (password/PIN/OTP/API key) and long numbers are never saved. Toggle in Settings > Saved Memory.
+- Rolling conversation summary: every ~12 messages the AI folds the chat into a short long-term summary (topics, unfinished things, mood) that is added to every reply's context. Shown and deletable in Settings; "Clear Conversation Memory" clears it too.
+- Memory limit 50 -> 150, Hindi (Devanagari) words now count in relevance search, the user's name is always in context.
+- Memories + summary are shared with the Android phone agent so it can resolve "mummy ko message karo" to the saved name.
+
+UI automation
+- Phone routines: one name runs many steps (open, tap with alternatives, type, search, scroll, back, home, wait, expect, agent). Create by voice ("routine banao gym: Spotify kholo, phir workout search karo"), run ("gym routine chalao"), list, delete, or from Settings > Phone Routines. Built-ins: whatsapp status, instagram reels, youtube shorts, wifi, bluetooth.
+- Every step is verified: app really opened, screen changed after a tap (a tap is never repeated), typed text is in the box, expected text appeared. Not-found taps retry while the screen loads, then scroll once.
+- Learned shortcuts: when the AI agent finishes a task, its steps are saved by label; the same request next time runs without any AI call and falls back to the AI from the current screen if a step fails.
+- Agent loop now reports "screen changed: yes/NO" to the AI after each action.
+
+Speed
+- Simple chains ("Instagram kholo aur Reels par click karo") run directly as scripts, no AI round trip (works even without an API key).
+- The agent waits only until the screen settles instead of fixed 1.4–2.5 s sleeps, sends a smaller screen list (90 elements) and asks Gemini for low thinking (falls back automatically if a model rejects it).
+- Voice prefetch: while a reply is still streaming, the first finished sentences are already being turned into Zoya's voice, so speech starts as soon as the reply ends.
+
+Device-untested: built and unit-tested in CI only.
+
 ## 2.5 (17) — Floating ball tap actually starts the mic
 
 - Tapping the ball outside Zoya now opens an invisible, instant screen that starts listening and closes again. Android 11+ only lets a visible app start the mic, and Android 14+ crashed the whole app (also killing screen control and the ball) when the mic service was started from the overlay.

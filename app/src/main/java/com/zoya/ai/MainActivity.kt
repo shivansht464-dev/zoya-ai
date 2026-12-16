@@ -801,10 +801,11 @@ class MainActivity : Activity() {
                 runOnUiThread { openAccessibilityScreen() }
                 return out(false, "Pehle Accessibility mein 'Zoya Screen Control' ON karo. Settings khol rahi hoon.")
             }
-            if (PhoneAgentConfig.load(this@MainActivity).apiKey.isBlank()) {
+            if (ZoyaPhoneAgent.running) return out(false, "Main pehle se ek kaam kar rahi hoon. Rokne ke liye 'agent stop' bolo.")
+            if (PhoneAgentConfig.load(this@MainActivity).apiKey.isBlank() &&
+                RoutineStore.learned(this@MainActivity, g) == null && QuickPlan.plan(g) == null) {
                 return out(false, "Phone agent ke liye Settings mein Gemini ya OpenAI API key daalo.")
             }
-            if (ZoyaPhoneAgent.running) return out(false, "Main pehle se ek kaam kar rahi hoon. Rokne ke liye 'agent stop' bolo.")
             runOnUiThread {
                 autoStartListening(fromUser = true)
                 moveTaskToBack(true)
@@ -814,6 +815,65 @@ class MainActivity : Activity() {
                 }, 900)
             }
             return out(true, "Theek hai, phone par ye kaam kar rahi hoon: \"$g\". Rokne ke liye 'stop' bolo.")
+        }
+
+        // ===== Context memory shared with the phone agent =====
+        @JavascriptInterface
+        fun syncMemory(json: String?) { ZoyaMemory.syncFromWeb(this@MainActivity, json) }
+
+        // ===== Speed: fetch the first sentences' voice while the reply is still streaming =====
+        @JavascriptInterface
+        fun prefetchSpeech(text: String?) {
+            val t = text?.take(3500)?.trim().orEmpty()
+            if (t.length >= 20) khushiVoice?.prefetch(t)
+        }
+
+        // ===== Phone routines (UI automation scripts) =====
+        /** "routine banao subah: ...", "subah routine chalao", "routines dikhao". Returns {handled, ok, message}. */
+        @JavascriptInterface
+        fun routineCommand(text: String?): String {
+            val cmd = RoutineCommand.parse(text) ?: return "{\"handled\":false}"
+            return routineResult(cmd)
+        }
+
+        @JavascriptInterface
+        fun listRoutines(): String = RoutineStore.toJson(this@MainActivity)
+
+        @JavascriptInterface
+        fun saveRoutine(name: String?, script: String?): String =
+            routineResult(RoutineCommand.Save(name?.trim()?.lowercase().orEmpty(), script?.trim().orEmpty()))
+
+        @JavascriptInterface
+        fun deleteRoutine(name: String?): String = routineResult(RoutineCommand.Delete(name?.trim()?.lowercase().orEmpty()))
+
+        @JavascriptInterface
+        fun runRoutine(name: String?): String = routineResult(RoutineCommand.Run(name?.trim()?.lowercase().orEmpty()))
+
+        @JavascriptInterface
+        fun clearLearnedRoutines() { RoutineStore.clearLearned(this@MainActivity) }
+
+        private fun routineResult(cmd: RoutineCommand): String {
+            fun out(ok: Boolean, msg: String) = JSONObject().put("handled", true).put("ok", ok).put("message", msg).toString()
+            if (cmd !is RoutineCommand.Run) {
+                val (ok, msg) = RoutineStore.handle(this@MainActivity, cmd)
+                return out(ok, msg)
+            }
+            if (!ZoyaScreenService.isEnabled(this@MainActivity)) {
+                runOnUiThread { openAccessibilityScreen() }
+                return out(false, "Pehle Accessibility mein 'Zoya Screen Control' ON karo. Settings khol rahi hoon.")
+            }
+            if (ZoyaPhoneAgent.running) return out(false, "Main pehle se ek kaam kar rahi hoon. Rokne ke liye 'stop' bolo.")
+            val found = RoutineStore.find(this@MainActivity, cmd.name)
+                ?: return out(false, "\"${cmd.name}\" naam ka routine nahi mila. \"routines dikhao\" bolkar list dekho.")
+            runOnUiThread {
+                autoStartListening(fromUser = true)
+                moveTaskToBack(true)
+                mainHandler.postDelayed({
+                    val (ok, msg) = RoutineStore.handle(this@MainActivity, RoutineCommand.Run(found.first))
+                    if (!ok) toastNative(msg)
+                }, 900)
+            }
+            return out(true, "\"${found.first}\" routine chala rahi hoon. Rokne ke liye 'stop' bolo.")
         }
 
         @JavascriptInterface

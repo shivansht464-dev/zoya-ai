@@ -244,6 +244,13 @@ class ZoyaListenService : Service() {
                 if (texts.any { ScreenCommand.parse(it) is ScreenCommand.Stop }) { ZoyaPhoneAgent.stop(); toast("Kaam rok rahi hoon") }
                 restart(400); return
             }
+            // Phone routines: "Zoya, subah routine chalao", "routine banao gym: ...".
+            val routineCmd = texts.asSequence().mapNotNull { RoutineCommand.parse(it) }.firstOrNull()
+            if (routineCmd != null) {
+                val (_, msg) = RoutineStore.handle(this@ZoyaListenService, routineCmd)
+                toast(msg)
+                restart(700); return
+            }
             // "Zoya agent WhatsApp kholo aur Rahul ko hi bhejo" or
             // "Zoya, YouTube kholo aur Arijit ke gaane chalao" -> AI phone agent.
             val agentGoal = texts.asSequence().mapNotNull { AgentTrigger.explicitGoal(it) }.firstOrNull()
