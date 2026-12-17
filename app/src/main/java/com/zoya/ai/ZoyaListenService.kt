@@ -370,6 +370,7 @@ class ZoyaListenService : Service() {
         followUpUntil = 0
         // Mic waits (no beeping restarts) until Zoya's reply starts; gives up after 30 s.
         awaitingReplyUntil = System.currentTimeMillis() + 30000
+        ZoyaMood.feelUser(question)
         ZoyaMood.thinking()
         // In another app: answer right here, fast, looking at the screen.
         if (!ZoyaBall.appOnScreen && ZoyaQuickReply.canAnswer(this)) {

@@ -12,5 +12,8 @@ class ZoyaFeelingsTest {
         assertEquals(ZoyaFeelings.Feeling.CARING, ZoyaFeelings.of("Apna dhyan rakhna, thoda aaram karo"))
         assertEquals(ZoyaFeelings.Feeling.CALM, ZoyaFeelings.of("YouTube khol rahi hoon"))
         assertEquals(ZoyaFeelings.Feeling.HAPPY, ZoyaFeelings.of("मुझे बहुत खुशी हुई"))
+        assertEquals(ZoyaFeelings.Feeling.ANGRY, ZoyaFeelings.of("Hmph, mujhe tum par gussa aa raha hai 😠"))
+        assertEquals(ZoyaFeelings.Feeling.ANGRY, ZoyaFeelings.ofUser("kya bakwas hai yaar"))
+        assertEquals(null, ZoyaFeelings.ofUser("aaj mausam kaisa hai"))
     }
 }

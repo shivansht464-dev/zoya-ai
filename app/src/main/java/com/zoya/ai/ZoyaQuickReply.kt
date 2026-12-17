@@ -29,8 +29,9 @@ import java.util.concurrent.Executors
  */
 object ZoyaQuickReply {
     private const val TAG = "ZoyaQuick"
-    private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
+    // Lazy: unit tests load this object without Android's main looper.
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val worker by lazy { Executors.newSingleThreadExecutor() }
     @Volatile private var gen = 0L
     private var voice: KhushiVoice? = null
     private var tts: TextToSpeech? = null
@@ -87,7 +88,7 @@ object ZoyaQuickReply {
         val memory = ZoyaMemory.contextFor(ctx, question)
         val past = synchronized(history) { history.joinToString("\n") }
         val system = """You are Zoya, a warm, caring Hinglish-speaking AI friend talking by voice on the user's phone.
-Reply in natural spoken Hinglish/Hindi like a close friend: 1-3 short sentences, no lists, no markdown, no emoji.
+Reply in natural spoken Hinglish/Hindi like a close friend: 1-3 short sentences, no lists, no markdown, no emoji. Show real feelings in your words: khushi, chinta, pyaar, and a little playful naraz-pyaar or gussa when the user is rude or teases you.
 Right now: $now. Use this for questions about today's day, date or time.
 PHONE SCREEN below is the text visible in the app the user has open now. When they ask about the screen ("screen par kya hai", "ye kya likha hai", "kya chal raha hai", "padh ke sunao", a message, a chat, a page), tell them clearly what is on it: which app, the main things written, who sent what, in simple words; read short text exactly. If the screen does not have it, say so honestly. Otherwise just answer their question.
 Never claim you did a phone action. Never reveal passwords, OTPs or card numbers seen on screen."""

@@ -15,6 +15,8 @@ until verified on a physical phone. Secrets/keystores are never committed.
 - After a ball tap, multi-step phone tasks ("WhatsApp kholo aur Rahul ki chat kholo") run without saying "Zoya" first.
 - After a ball tap, "Rahul ko message bhejo ki main aa raha hoon" or "likho ... aur bhejo" in an open chat types and sends the message without saying "Zoya" first (same safety: a weak contact match is filled in but left for you to send).
 - Double tap the ball: Zoya stops talking, stops any phone task and turns the mic off. One tap turns her on again. "Zoya off" / "band karo" by voice does the same.
+- Ball moods: a new red angry mood (frowning brows, pout, a little shake) when Zoya or you sound angry ("gussa", "naraz", "bakwas", 😠); sad or angry words from you show on her face while she thinks.
+- While speaking, the ball now sends out coloured sound waves in her mood colour, so talking looks different from listening.
 - Shorter silence before Zoya decides you finished speaking (1.1 s instead of 1.5 s).
 
 ## 2.7 (19) — Floating ball: Zoya answers and stops listening to herself

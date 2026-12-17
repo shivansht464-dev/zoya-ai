@@ -67,6 +67,14 @@ object ZoyaMood {
 
     fun level(rmsDb: Float) { level = ((rmsDb + 2f) / 12f).coerceIn(0f, 1f) }
 
+    /** The user sounds angry or sad: show it on her face while she thinks. */
+    fun feelUser(text: String) {
+        val f = ZoyaFeelings.ofUser(text) ?: return
+        feeling = f
+        main.removeCallbacks(calmDown)
+        main.postDelayed(calmDown, 25000)
+    }
+
     fun thinking() {
         state = State.THINKING
         main.removeCallbacks(unstick)
@@ -331,6 +339,7 @@ class ZoyaBallView(context: Context) : View(context) {
         ZoyaFeelings.Feeling.SAD -> Palette(Color.parseColor("#E8EDFF"), Color.parseColor("#8EA2E8"), Color.parseColor("#7FD3FF"))
         ZoyaFeelings.Feeling.EXCITED -> Palette(Color.parseColor("#FFE6FC"), Color.parseColor("#D36BFF"), Color.parseColor("#FF5FD2"))
         ZoyaFeelings.Feeling.CARING -> Palette(Color.parseColor("#E6FFF6"), Color.parseColor("#5ED6B5"), Color.parseColor("#7CC8FF"))
+        ZoyaFeelings.Feeling.ANGRY -> Palette(Color.parseColor("#FFE1DA"), Color.parseColor("#FF4B4B"), Color.parseColor("#FF9F43"))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -343,7 +352,8 @@ class ZoyaBallView(context: Context) : View(context) {
         val feeling = ZoyaMood.feeling
         val pal = colors(feeling)
 
-        val cx = width / 2f
+        val angry = feeling == ZoyaFeelings.Feeling.ANGRY && !sleeping
+        val cx = width / 2f + if (angry) sin(t * 38f) * 0.9f * d * (if (state == ZoyaMood.State.SPEAKING) 1.6f else 0.6f) else 0f
         val cy = height / 2f
         val sincePoke = (SystemClock.uptimeMillis() - ZoyaMood.pokedAt) / 1000f
         val bounce = if (sincePoke in 0f..0.4f) sin(sincePoke / 0.4f * Math.PI.toFloat()) * 0.12f else 0f
@@ -371,6 +381,17 @@ class ZoyaBallView(context: Context) : View(context) {
                 ringPaint.color = withAlpha(if (i == 0) pal.accent else pal.mid, ((1f - ph) * 190).toInt())
                 canvas.drawCircle(cx, cy, r * (1.04f + ph * 0.62f), ringPaint)
             }
+        }
+
+        // Speaking: soft sound waves flowing out (listening ripples go the other way, faster)
+        if (state == ZoyaMood.State.SPEAKING) {
+            for (i in 0..2) {
+                val ph = ((t * 1.1f + i / 3f) % 1f)
+                ringPaint.strokeWidth = (3.2f - ph * 2.4f) * d
+                ringPaint.color = withAlpha(if (i % 2 == 0) pal.mid else pal.accent, ((1f - ph) * (if (angry) 230 else 170)).toInt())
+                canvas.drawCircle(cx, cy, r * (1.0f + ph * 0.75f), ringPaint)
+            }
+            ringPaint.strokeWidth = 2f * d
         }
 
         // Glass bubble body
@@ -465,6 +486,11 @@ class ZoyaBallView(context: Context) : View(context) {
                     val lx = x + side * e * 0.95f
                     c.drawLine(lx, ey - e * 0.05f, lx + side * e * 0.45f, ey - e * 0.4f, line)
                 }
+                f == ZoyaFeelings.Feeling.ANGRY -> {
+                    eye(c, x, ey + e * 0.25f, e * 0.75f)
+                    // eyebrow slanting down toward the nose
+                    c.drawLine(x + side * e * 1.1f, ey - e * 1.5f, x - side * e * 0.9f, ey - e * 0.75f, line)
+                }
                 f == ZoyaFeelings.Feeling.SAD -> {
                     eye(c, x, ey + e * 0.2f, e * 0.8f)
                     c.drawLine(x - side * e * 1.1f, ey - e * 1.0f, x + side * e * 0.9f, ey - e * 1.7f, line)
@@ -498,6 +524,11 @@ class ZoyaBallView(context: Context) : View(context) {
             }
             sleeping -> c.drawCircle(cx, my, r * 0.045f, fill)
             state == ZoyaMood.State.THINKING -> c.drawLine(cx - mw * 0.5f, my, cx + mw * 0.3f, my - r * 0.04f, line)
+            f == ZoyaFeelings.Feeling.ANGRY -> {
+                // small pout
+                rect.set(cx - mw * 0.7f, my + r * 0.02f, cx + mw * 0.7f, my + mw * 1.0f)
+                c.drawArc(rect, 210f, 120f, false, line)
+            }
             f == ZoyaFeelings.Feeling.SAD -> {
                 rect.set(cx - mw, my, cx + mw, my + mw * 1.2f)
                 c.drawArc(rect, 200f, 140f, false, line)
