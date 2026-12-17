@@ -118,7 +118,7 @@ sealed class ScreenCommand {
             }
             // The chat already open on screen.
             m = Regex("^(?:message|msg|reply)\\s+(?:bhejo|likho|send karo|karo|likh kar bhejo|likh ke bhejo|kar do)\\s+(?:ki\\s+)?(.+)$").find(s)
-                ?: Regex("^(.+?)\\s+(?:likh kar bhejo|likh ke bhejo|likhkar bhejo|likh kar send karo|likh ke send karo|type karke bhejo)$").find(s)
+                ?: Regex("^(.+?)\\s+(?:likh kar bhejo|likh ke bhejo|likhkar bhejo|likh kar send karo|likh ke send karo|type karke bhejo|type kar ke bhejo|type karke send karo|type kar ke send karo|likh do aur bhej do|likh ke bhej do)$").find(s)
                 ?: Regex("^send\\s+(.+)$").find(s)
             if (m != null) {
                 val text = m.groupValues[1].trim()

@@ -337,7 +337,8 @@ class ZoyaListenService : Service() {
             val cmd = texts.asSequence().mapNotNull { ScreenCommand.parse(it) }.firstOrNull()
             Log.i(TAG, "heard=$texts cmd=$cmd")
             val followUp = followUpUntil > System.currentTimeMillis()
-            if (cmd is ScreenCommand.SendMessage && !texts.any { wakeWord.containsMatchIn(it) }) {
+            // A ball tap (followUp) counts as talking to Zoya, like saying "Zoya ...".
+            if (cmd is ScreenCommand.SendMessage && !followUp && !texts.any { wakeWord.containsMatchIn(it) }) {
                 // Never send a message because of TV/background talk: it needs "Zoya ...".
                 toast("Message bhejne ke liye 'Zoya' bolkar shuru karo")
             } else if (cmd is ScreenCommand.Click) {
