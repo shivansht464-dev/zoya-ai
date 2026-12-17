@@ -242,8 +242,8 @@ class ZoyaListenService : Service() {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
             gotCallback = false
             sessionStartedAt = System.currentTimeMillis()
             recognizer?.startListening(i)
@@ -325,7 +325,9 @@ class ZoyaListenService : Service() {
             // "Zoya agent WhatsApp kholo aur Rahul ko hi bhejo" or
             // "Zoya, YouTube kholo aur Arijit ke gaane chalao" -> AI phone agent.
             val agentGoal = texts.asSequence().mapNotNull { AgentTrigger.explicitGoal(it) }.firstOrNull()
-                ?: texts.firstOrNull { wakeWord.containsMatchIn(it) && AgentTrigger.looksLikeMultiStep(it) }
+                ?: texts.firstOrNull {
+                    (wakeWord.containsMatchIn(it) || followUpUntil > System.currentTimeMillis()) && AgentTrigger.looksLikeMultiStep(it)
+                }
                     ?.replace(wakeWord, " ")?.trim()
             if (!agentGoal.isNullOrBlank() && ScreenCommand.parse(first) !is ScreenCommand.Stop) {
                 val err = ZoyaPhoneAgent.start(this@ZoyaListenService, agentGoal)
@@ -368,6 +370,12 @@ class ZoyaListenService : Service() {
         // Mic waits (no beeping restarts) until Zoya's reply starts; gives up after 30 s.
         awaitingReplyUntil = System.currentTimeMillis() + 30000
         ZoyaMood.thinking()
+        // In another app: answer right here, fast, looking at the screen.
+        if (!ZoyaBall.appOnScreen && ZoyaQuickReply.canAnswer(this)) {
+            val seen = if (withScreen) screen else ZoyaScreenService.instance?.screenText().orEmpty()
+            ZoyaQuickReply.ask(this, question, seen)
+            return
+        }
         if (!MainActivity.askFromBackground(question, screen)) {
             // Zoya's screen was closed by Android: open it, it answers this question when ready.
             MainActivity.pendingAsk = question
@@ -387,6 +395,7 @@ class ZoyaListenService : Service() {
                 else askZoya(lastHeard.ifBlank { "Screen par kya hai?" }, true)
             }
             is ScreenCommand.Stop -> {
+                ZoyaQuickReply.stop()
                 if (ZoyaPhoneAgent.running) { ZoyaPhoneAgent.stop(); toast("Kaam rok rahi hoon") }
                 else { toast("Zoya ne sunna band kiya"); setUserStopped(this, true); stopSelf() }
             }

@@ -132,7 +132,7 @@ sealed class ScreenCommand {
             if (s.isEmpty()) return null
             var m: MatchResult?
 
-            if (Regex("^(?:screen control\\s+|listening\\s+|sunna\\s+)?(?:band karo|band kar do|band|ruk jao|stop|stop listening|chup ho jao)$").matches(s)) return Stop
+            if (Regex("^(?:screen control\\s+|listening\\s+|sunna\\s+)?(?:(?:zoya\\s+)?(?:off|off karo|off ho jao|band ho jao)|band karo|band kar do|band|ruk jao|stop|stop listening|chup ho jao)$").matches(s)) return Stop
             if (Regex("^(?:go\\s+)?(?:peeche|wapas|back)$DO$").matches(s)) return Back
             if (Regex("^(?:go\\s+)?home(?:\\s+screen)?(?:\\s+par)?$DO$").matches(s)) return Home
             if (Regex("^recent(?:s| apps)?$DO$").matches(s)) return Recents

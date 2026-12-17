@@ -8,6 +8,14 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 2.8 (20) — Floating ball answers fast, reads the screen, double tap = off
+
+- In other apps, questions from the ball (or "Zoya ...") are answered directly with a short, low-thinking AI call and spoken in Zoya's voice right there. Before, they went to Zoya's chat page, which Android pauses in the background, so answers came late or never.
+- Zoya sees the text of the screen you are on with every background question: "screen par kya hai", "ye kya likha hai", "kya chal raha hai", a chat or message; she also knows today's day, date and time.
+- After a ball tap, multi-step phone tasks ("WhatsApp kholo aur Rahul ki chat kholo") run without saying "Zoya" first.
+- Double tap the ball: Zoya stops talking, stops any phone task and turns the mic off. One tap turns her on again. "Zoya off" / "band karo" by voice does the same.
+- Shorter silence before Zoya decides you finished speaking (1.1 s instead of 1.5 s).
+
 ## 2.7 (19) — Floating ball: Zoya answers and stops listening to herself
 
 - The mic now stays closed the whole time Zoya talks (including while her voice downloads). Before, it reopened after a guessed time, so she heard her own voice and kept talking to herself (endless listening), and on many phones opening the mic cut her voice off.

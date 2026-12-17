@@ -185,6 +185,7 @@ class ZoyaBall(private val svc: AccessibilityService) {
         view?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         ZoyaMood.poke()
         if (ZoyaMood.state == ZoyaMood.State.SPEAKING) {
+            ZoyaQuickReply.stop()
             MainActivity.stopSpeakingFromOutside()
             ZoyaMood.doneSpeaking()
             return
@@ -210,6 +211,21 @@ class ZoyaBall(private val svc: AccessibilityService) {
         }
     }
 
+    /** Double tap: Zoya stops talking, stops any phone task and closes the mic. */
+    private fun turnOff() {
+        view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        ZoyaQuickReply.stop()
+        MainActivity.stopSpeakingFromOutside()
+        if (ZoyaPhoneAgent.running) ZoyaPhoneAgent.stop()
+        ZoyaListenService.followUpUntil = 0
+        ZoyaListenService.awaitingReplyUntil = 0
+        ZoyaListenService.setUserStopped(svc, true)
+        ZoyaListenService.stop(svc)
+        ZoyaMood.doneSpeaking()
+        ZoyaMood.idle()
+        Toast.makeText(svc, "Zoya off. Ek tap karke phir bulao", Toast.LENGTH_SHORT).show()
+    }
+
     private fun openApp() {
         try {
             ZoyaScreenService.launch(svc, Intent(svc, MainActivity::class.java))
@@ -223,6 +239,8 @@ class ZoyaBall(private val svc: AccessibilityService) {
         private var startY = 0
         private var moved = false
         private var longFired = false
+        private var lastTapUp = 0L
+        private val singleTap = Runnable { tap() }
         private val slop = ViewConfiguration.get(svc).scaledTouchSlop
         private val longPress = Runnable {
             if (!moved) {
@@ -254,7 +272,17 @@ class ZoyaBall(private val svc: AccessibilityService) {
                 }
                 MotionEvent.ACTION_UP -> {
                     main.removeCallbacks(longPress)
-                    if (moved) snapToSide() else if (!longFired) tap()
+                    if (moved) snapToSide()
+                    else if (!longFired) {
+                        val now = SystemClock.uptimeMillis()
+                        if (now - lastTapUp < 320) {
+                            // Double tap: Zoya off.
+                            lastTapUp = 0; main.removeCallbacks(singleTap); turnOff()
+                        } else {
+                            lastTapUp = now
+                            main.removeCallbacks(singleTap); main.postDelayed(singleTap, 300)
+                        }
+                    }
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     main.removeCallbacks(longPress)
