@@ -85,4 +85,27 @@ class ScreenCommandTest {
         assertEquals(ScreenCommand.Click("login"), p("login par click karo"))
         assertEquals(ScreenCommand.ReadScreen, p("screen par kya hai"))
     }
+
+    @Test fun calls() {
+        assertEquals(ScreenCommand.Call("rahul"), p("Rahul ko call karo"))
+        assertEquals(ScreenCommand.Call("mummy"), p("Zoya mummy ko phone lagao"))
+        assertEquals(ScreenCommand.Call("राहुल"), p("राहुल को कॉल करो"))
+        assertEquals(ScreenCommand.Call("rahul", true), p("rahul ko video call karo"))
+        assertEquals(ScreenCommand.Call("papa"), p("call papa"))
+        assertEquals(ScreenCommand.Call("9876543210"), p("9876543210 par call karo"))
+    }
+
+    @Test fun appSearch() {
+        assertEquals(ScreenCommand.AppSearch("youtube", "arijit ke gaane", true), p("YouTube par Arijit ke gaane chalao"))
+        assertEquals(ScreenCommand.AppSearch("youtube", "lofi", true), p("lofi youtube pe lagao"))
+        assertEquals(ScreenCommand.AppSearch("youtube", "comedy video", false), p("youtube kholo aur comedy video search karo"))
+        assertEquals(ScreenCommand.AppSearch("google", "aaj ka mausam", false), p("google pe aaj ka mausam search karo"))
+        assertEquals(ScreenCommand.AppSearch("youtube", "kesariya", true), p("यूट्यूब पर kesariya चलाओ"))
+        assertEquals(ScreenCommand.AppSearch("youtube", "cricket", false), p("youtube par search karo cricket"))
+    }
+
+    @Test fun messagesStillWork() {
+        assertEquals(ScreenCommand.SendMessage("rahul", "main aa raha hoon"), p("Rahul ko message bhejo ki main aa raha hoon"))
+        assertEquals(ScreenCommand.SendMessage("rahul", "kal milte hain"), p("whatsapp par rahul ko message karo ki kal milte hain"))
+    }
 }

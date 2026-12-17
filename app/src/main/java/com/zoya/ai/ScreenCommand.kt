@@ -26,6 +26,10 @@ sealed class ScreenCommand {
     data class SearchOpen(val query: String) : ScreenCommand()
     /** "WhatsApp mein Rahul ki chat kholo": open the app, then tap that name. */
     data class OpenIn(val app: String, val target: String) : ScreenCommand()
+    /** "Rahul ko call karo", "mummy ko phone lagao", "Rahul ko video call karo". */
+    data class Call(val contact: String, val video: Boolean = false) : ScreenCommand()
+    /** "YouTube par Arijit ke gaane chalao", "Google pe mausam search karo". */
+    data class AppSearch(val app: String, val query: String, val play: Boolean) : ScreenCommand()
 
     companion object {
         private val devanagari = listOf(
@@ -55,6 +59,8 @@ sealed class ScreenCommand {
         )
 
         private val devanagariFirst = listOf(
+            "वीडियो कॉल" to "video call", "कॉल" to "call", "लगाओ" to "lagao", "लगा दो" to "lagao", "मिलाओ" to "milao",
+            "गूगल" to "google", "गाने" to "gaane", "ढूंढो" to "dhoondo", "ढूँढो" to "dhoondo", "दिखाओ" to "dikhao",
             "करके" to "karke", "कर के" to "kar ke", "लिखकर" to "likhkar", "लिख कर" to "likh kar", "लिख के" to "likh ke",
             "भेज दो" to "bhej do", "भेज दीजिए" to "bhej do", "भेजो" to "bhejo", "भेजें" to "bhejo", "भेजना" to "bhejo",
             "मेसेज" to "message", "मैसेज" to "message", "मसेज" to "message", "व्हाट्सऐप" to "whatsapp", "वॉट्सऐप" to "whatsapp",
@@ -127,6 +133,46 @@ sealed class ScreenCommand {
             return null
         }
 
+        private const val CALL_DO = "(?:\\s+(?:karo|kar do|kardo|kar|lagao|milao|karna|kariye|kijiye))?"
+        private val notContact = setOf("history", "log", "logs", "back", "recording", "settings", "kholo", "app", "button", "karo", "kar do", "end", "cut", "kato")
+
+        /** "Rahul ko call karo", "9876543210 par call karo", "call mummy". Pure; unit tested. */
+        fun parseCall(s: String): Call? {
+            var contact: String? = null
+            var video = false
+            Regex("^(.+?)\\s+(?:ko|par|pe)\\s+(video\\s+)?(?:call|phone|fon|dial)$CALL_DO$").find(s)?.let {
+                contact = it.groupValues[1]; video = it.groupValues[2].isNotEmpty()
+            } ?: Regex("^(video\\s+)?call\\s+(?:karo\\s+|kar do\\s+)?(\\S+(?:\\s\\S+)?)$").find(s)?.let {
+                contact = it.groupValues[2]; video = it.groupValues[1].isNotEmpty()
+            }
+            val c = cleanContact(contact ?: return null)
+            return if (c.isEmpty() || c in notContact) null else Call(c, video)
+        }
+
+        private const val SEARCH_APPS = "(youtube|you tube|google|play store|playstore|maps|google maps|chrome|spotify)"
+        private const val SEARCH_VERB = "(search|dhoondo|dhundo|chalao|chalu|play|lagao|sunao|dikhao|bajao)"
+        private const val VERB_TAIL = "(?:\\s+(?:karo|kar do|kardo|kar|do))?"
+
+        /** "youtube par arijit ke gaane chalao", "lofi youtube pe lagao", "google pe mausam search karo". */
+        fun parseAppSearch(s: String): AppSearch? {
+            fun make(app: String, q: String, verb: String): AppSearch? {
+                val query = q.trim().replace(Regex("^(?:usme|usmein|us mein|wahan|vaha|waha)\\s+"), "").trim()
+                if (query.isEmpty() || query in setOf("kuch", "kuchh", "search")) return null
+                val a = app.replace(" ", "").replace("googlemaps", "maps")
+                return AppSearch(a, query, verb in setOf("chalao", "chalu", "play", "lagao", "sunao", "bajao"))
+            }
+            Regex("^$SEARCH_APPS\\s+(?:app\\s+)?(?:kholo|open karo|open kar do|open|khol kar|khol ke|kholkar)?\\s*(?:aur|phir)?\\s*(?:par|pe|mein|me|se)?\\s+(.+?)\\s+$SEARCH_VERB$VERB_TAIL$").find(s)?.let {
+                return make(it.groupValues[1], it.groupValues[2], it.groupValues[3])
+            }
+            Regex("^(.+?)\\s+$SEARCH_APPS\\s+(?:par|pe|mein|me|se)\\s+$SEARCH_VERB$VERB_TAIL$").find(s)?.let {
+                return make(it.groupValues[2], it.groupValues[1], it.groupValues[3])
+            }
+            Regex("^$SEARCH_APPS\\s+(?:par|pe|mein|me)\\s+(search|play)(?:\\s+karo)?\\s+(.+)$").find(s)?.let {
+                return make(it.groupValues[1], it.groupValues[3], it.groupValues[2])
+            }
+            return null
+        }
+
         fun parse(raw: String?): ScreenCommand? {
             val s = normalize(raw ?: "")
             if (s.isEmpty()) return null
@@ -138,6 +184,9 @@ sealed class ScreenCommand {
             if (Regex("^recent(?:s| apps)?$DO$").matches(s)) return Recents
 
             if (Regex("(?:screen|scrin)\\s+(?:par|pe|mein|me)\\s+kya|kiska message|kiski chat|kiska chat|kya likha hai|^(?:ye|screen)\\s+(?:padho|padh kar sunao)$|^padh kar sunao$|^screen padho$").containsMatchIn(s)) return ReadScreen
+
+            parseCall(s)?.let { return it }
+            parseAppSearch(s)?.let { return it }
 
             parseMessage(s, raw ?: "")?.let { return it }
 

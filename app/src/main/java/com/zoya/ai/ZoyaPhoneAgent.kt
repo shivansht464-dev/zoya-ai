@@ -52,6 +52,21 @@ object AgentTrigger {
     /** "YouTube kholo aur Arijit ke gaane chalao": opens an app and does more. */
     fun looksLikeMultiStep(text: String): Boolean =
         openVerb.containsMatchIn(text) && chain.containsMatchIn(" $text ")
+
+    private val question = Regex(
+        "\\b(kya|kyaa|kaun|kon|kaise|kese|kab|kyu|kyun|kyon|kitna|kitne|kitni|kaha|kahan|batao|bataiye|bata do|samjhao|samjha do|suno|what|why|how|when|who|where|tell me|joke|kahani|kavita|shayari)\\b|क्या|कौन|कैसे|कब|क्यों|कितन|कहाँ|कहां|बताओ|बता दो|समझाओ",
+        RegexOption.IGNORE_CASE
+    )
+    private val action = Regex(
+        "\\b(kholo|khol\\s+do|open|chalao|chala\\s+do|play|search|dhoondo|dhundo|bhejo|bhej\\s+do|send|call|dial|lagao|laga\\s+do|dabao|click|tap|scroll|select|on\\s+karo|on\\s+kar\\s+do|off\\s+karo|off\\s+kar\\s+do|chalu\\s+karo|band\\s+karo|band\\s+kar\\s+do|badhao|badha\\s+do|ghatao|kam\\s+karo|kam\\s+kar\\s+do|set\\s+karo|type\\s+karo|likh\\s+do|delete|share|download|install|subscribe|like\\s+karo|follow\\s+karo|reply|record|photo\\s+(?:lo|khicho|kheencho)|selfie|alarm|timer|reminder|torch|flashlight|wifi|wi-fi|bluetooth|hotspot|volume|brightness)\\b|खोलो|चलाओ|भेजो|लगाओ|दबाओ|बढ़ाओ|घटाओ|चालू|बंद करो|सर्च|कॉल",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** After a ball tap: "wifi on karo", "volume badhao", "insta pe reels dikhao" -> phone task, not chat. Pure; unit tested. */
+    fun looksLikeAction(text: String): Boolean {
+        val t = text.trim()
+        return t.length >= 4 && action.containsMatchIn(t) && !question.containsMatchIn(t)
+    }
 }
 
 /** Safety rules the agent cannot override. Pure Kotlin, unit tested. */

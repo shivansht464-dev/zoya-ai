@@ -324,8 +324,11 @@ class ZoyaListenService : Service() {
             }
             // "Zoya agent WhatsApp kholo aur Rahul ko hi bhejo" or
             // "Zoya, YouTube kholo aur Arijit ke gaane chalao" -> AI phone agent.
+            // Fast built-in actions (call, YouTube/Google search, messages) win over the slower AI agent.
+            val fastCmd = texts.asSequence().mapNotNull { ScreenCommand.parse(it) }.firstOrNull()
+                ?.takeIf { it is ScreenCommand.Call || it is ScreenCommand.AppSearch || it is ScreenCommand.SendMessage }
             val agentGoal = texts.asSequence().mapNotNull { AgentTrigger.explicitGoal(it) }.firstOrNull()
-                ?: texts.firstOrNull {
+                ?: if (fastCmd != null) null else texts.firstOrNull {
                     (wakeWord.containsMatchIn(it) || followUpUntil > System.currentTimeMillis()) && AgentTrigger.looksLikeMultiStep(it)
                 }
                     ?.replace(wakeWord, " ")?.trim()
@@ -338,9 +341,10 @@ class ZoyaListenService : Service() {
             Log.i(TAG, "heard=$texts cmd=$cmd")
             val followUp = followUpUntil > System.currentTimeMillis()
             // A ball tap (followUp) counts as talking to Zoya, like saying "Zoya ...".
-            if (cmd is ScreenCommand.SendMessage && !followUp && !texts.any { wakeWord.containsMatchIn(it) }) {
-                // Never send a message because of TV/background talk: it needs "Zoya ...".
-                toast("Message bhejne ke liye 'Zoya' bolkar shuru karo")
+            val woke = texts.any { wakeWord.containsMatchIn(it) }
+            if ((cmd is ScreenCommand.SendMessage || cmd is ScreenCommand.Call) && !followUp && !woke) {
+                // Never send a message or call because of TV/background talk: it needs "Zoya ..." or a ball tap.
+                toast("Iske liye ball tap karo ya 'Zoya' bolkar shuru karo")
             } else if (cmd is ScreenCommand.Click) {
                 // Try every version the recognizer heard ("राहुल", "Rahul", "Rahul ki").
                 val targets = listOf(cmd.target) + texts.mapNotNull { (ScreenCommand.parse(it) as? ScreenCommand.Click)?.target }
@@ -350,6 +354,14 @@ class ZoyaListenService : Service() {
             } else if (cmd != null) handle(cmd)
             else {
                 val woken = texts.firstOrNull { wakeWord.containsMatchIn(it) }
+                // Ball tap / "Zoya ..." + any phone task ("wifi on karo", "insta pe reels dikhao"): the AI agent does it.
+                val task = (woken?.replace(wakeWord, " ")?.trim() ?: first.trim().takeIf { followUp })
+                    ?.takeIf { AgentTrigger.looksLikeAction(it) }
+                if (task != null && ZoyaScreenService.instance != null) {
+                    val err = ZoyaPhoneAgent.start(this@ZoyaListenService, task)
+                    if (err == null) { followUpUntil = 0; toast("Theek hai, kar rahi hoon: $task"); restart(700); return }
+                    Log.i(TAG, "agent unavailable: $err")
+                }
                 when {
                     woken != null -> askZoya(woken.replace(wakeWord, " ").trim(), false)
                     // Answer to Zoya's question ("haan", "nahi") without saying "Zoya".
@@ -408,6 +420,8 @@ class ZoyaListenService : Service() {
                 if (svc == null) { toast("${cmd.name} app nahi mila"); return }
                 svc.clickAny(listOf(cmd.name)) { ok, _ -> if (!ok) toast("\"${cmd.name}\" na app mila, na screen par") }
             }
+            is ScreenCommand.Call -> PhoneActions.call(this, cmd.contact, cmd.video) { toast(it) }
+            is ScreenCommand.AppSearch -> PhoneActions.search(this, cmd.app, cmd.query, cmd.play) { toast(it) }
             is ScreenCommand.SendMessage, is ScreenCommand.SearchOpen, is ScreenCommand.OpenIn -> {
                 val svc = ZoyaScreenService.instance
                 if (svc == null) { toast("Settings > Accessibility mein Zoya Screen Control ON karein"); return }

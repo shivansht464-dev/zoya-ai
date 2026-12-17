@@ -36,4 +36,14 @@ class PhoneAgentTest {
         assertNull(PhoneAgentSafety.tapBlockReason("Send", "rahul ko hi bhejo"))
         assertNull(PhoneAgentSafety.tapBlockReason("Search", "lofi search karo"))
     }
+
+    @Test fun ballTapActions() {
+        assertTrue(AgentTrigger.looksLikeAction("wifi on karo"))
+        assertTrue(AgentTrigger.looksLikeAction("instagram pe reels dikhao aur like karo"))
+        assertTrue(AgentTrigger.looksLikeAction("volume badhao"))
+        assertTrue(AgentTrigger.looksLikeAction("subah 6 baje ka alarm lagao"))
+        assertFalse(AgentTrigger.looksLikeAction("aaj kya date hai"))
+        assertFalse(AgentTrigger.looksLikeAction("ek joke sunao"))
+        assertFalse(AgentTrigger.looksLikeAction("tum kaisi ho"))
+    }
 }

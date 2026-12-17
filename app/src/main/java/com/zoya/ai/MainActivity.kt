@@ -750,6 +750,8 @@ class MainActivity : Activity() {
             when (cmd) {
                 // Writing/searching inside Zoya is normal chat ("ek kavita likho").
                 is ScreenCommand.Type, is ScreenCommand.Search -> return "{\"handled\":false}"
+                // Calls and YouTube/Google inside Zoya keep the chat's own flow (with call confirmation).
+                is ScreenCommand.Call, is ScreenCommand.AppSearch -> return "{\"handled\":false}"
                 // "message bhejo ..." without a name inside Zoya is normal chat too.
                 is ScreenCommand.SendMessage -> if (cmd.contact == null) return "{\"handled\":false}"
                 is ScreenCommand.Stop -> {
