@@ -28,6 +28,7 @@ class VadRecorder(
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val running = AtomicBoolean(false)
+    private val startedOnce = AtomicBoolean(false)
 
     @Volatile
     private var recorder: AudioRecord? = null
@@ -41,7 +42,7 @@ class VadRecorder(
 
     /**
      * Starts microphone processing. Returns false if a session is already
-     * running. Calling stop() ends the current session; start() may be called again.
+     * running or this recorder has already been used. Create a new instance for a new session.
      */
     @SuppressLint("MissingPermission")
     fun start(
@@ -49,7 +50,8 @@ class VadRecorder(
         onSpeechEnd: () -> Unit,
         onError: (String) -> Unit = {}
     ): Boolean {
-        if (!running.compareAndSet(false, true)) return false
+        if (!startedOnce.compareAndSet(false, true)) return false
+        running.set(true)
 
         try {
             executor.execute {
@@ -155,6 +157,7 @@ class VadRecorder(
         } finally {
             running.set(false)
             recorder = null
+            executor.shutdown()
             try {
                 activeRecorder?.let {
                     if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop()
