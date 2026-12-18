@@ -41,7 +41,7 @@ class VadRecorder(
 
     /**
      * Starts microphone processing. Returns false if a session is already
-     * running or this recorder has already been stopped.
+     * running. Calling stop() ends the current session; start() may be called again.
      */
     @SuppressLint("MissingPermission")
     fun start(
@@ -155,7 +155,6 @@ class VadRecorder(
         } finally {
             running.set(false)
             recorder = null
-            executor.shutdown()
             try {
                 activeRecorder?.let {
                     if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop()
