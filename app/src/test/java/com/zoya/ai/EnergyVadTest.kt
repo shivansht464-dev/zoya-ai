@@ -21,7 +21,7 @@ class EnergyVadTest {
 
     @Test
     fun quietFramesAdaptNoiseFloor() {
-        val vad = EnergyVad(multiplier = 3.0, initialNoiseFloor = 300.0)
+        val vad = EnergyVad(multiplier = 1.1, initialNoiseFloor = 300.0)
         val quiet = ShortArray(480) { 20 }
         repeat(20) { assertFalse(vad.isSpeech(quiet, quiet.size)) }
 
