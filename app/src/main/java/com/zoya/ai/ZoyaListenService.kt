@@ -246,6 +246,8 @@ class ZoyaListenService : Service() {
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
             gotCallback = false
             sessionStartedAt = System.currentTimeMillis()
+            BeepMute.init(this)
+            BeepMute.muteForMicStart(this)
             recognizer?.startListening(i)
             main.removeCallbacks(watchdog)
             main.postDelayed(watchdog, 15000)
@@ -263,6 +265,8 @@ class ZoyaListenService : Service() {
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
+            // The start beep has been swallowed; bring the sound back.
+            BeepMute.unmute(this@ZoyaListenService, 350)
             // Quiet "Zoya" wake-word listening keeps the ball calm; it shows
             // listening only right after a tap or while talking with Zoya.
             if (followUpUntil > System.currentTimeMillis()) ZoyaMood.listening(false) else ZoyaMood.idle()
@@ -280,6 +284,7 @@ class ZoyaListenService : Service() {
         override fun onEvent(eventType: Int, params: Bundle?) { }
 
         override fun onError(error: Int) {
+            BeepMute.unmute(this@ZoyaListenService)
             gotCallback = true
             main.removeCallbacks(watchdog)
             if (stopped) return
@@ -301,6 +306,7 @@ class ZoyaListenService : Service() {
         }
 
         override fun onResults(results: Bundle?) {
+            BeepMute.unmute(this@ZoyaListenService)
             gotCallback = true
             main.removeCallbacks(watchdog)
             if (stopped) return
@@ -443,6 +449,7 @@ class ZoyaListenService : Service() {
         if (instance === this) instance = null
         main.removeCallbacks(listenRunnable)
         main.removeCallbacks(watchdog)
+        BeepMute.unmute(this)
         recreateRecognizer()
         ZoyaScreenService.instance?.setGlow(false)
         ZoyaMood.idle()

@@ -1132,7 +1132,7 @@ class MainActivity : Activity() {
             if (speechRecognizer == null) {
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
                 speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { }
+                    override fun onReadyForSpeech(params: Bundle?) { BeepMute.unmute(this@MainActivity, 350) }
                     override fun onBeginningOfSpeech() { }
                     override fun onRmsChanged(rmsdB: Float) {
                         val now = System.currentTimeMillis()
@@ -1144,6 +1144,7 @@ class MainActivity : Activity() {
                     override fun onBufferReceived(buffer: ByteArray?) { }
                     override fun onEndOfSpeech() { }
                     override fun onError(error: Int) {
+                        BeepMute.unmute(this@MainActivity)
                         val message = when (error) {
                             SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected"
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
@@ -1182,8 +1183,11 @@ class MainActivity : Activity() {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Zoya ke liye boliye")
             }
+            BeepMute.init(this)
+            BeepMute.muteForMicStart(this)
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
+            BeepMute.unmute(this)
             evalJs("window.onZoyaNativeSpeechError && window.onZoyaNativeSpeechError('Voice input could not start')")
         }
     }
