@@ -227,6 +227,7 @@
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1" for="setApiKey">API Key (Advance AI Brain)</label>
           <input id="setApiKey" type="password" placeholder="Paste Gemini or OpenAI API key..." class="w-full bg-[#060B14] border border-[#1E3250] rounded-xl px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none" />
+          <p id="apiManagerStatus" class="mt-2 text-[11px] text-slate-400">API Manager: checking backend...</p>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1" for="setLang">Voice Language</label>
@@ -363,6 +364,7 @@
       let state = 'IDLE'; // IDLE, LISTENING, THINKING, SPEAKING
       let zoyaMood = 'Cheerful';
       let recognition = null;
+      let apiManager = { available: false, providers: {}, defaultProvider: null };
       let timerInterval = null;
       let timerRemaining = 0;
       let sosInterval = null;
@@ -857,6 +859,26 @@ Optionally append ONE tag at the end if needed:
 - [ACTION:SOS]`;
 
         const recentHistory = chatHistory.slice(-8);
+        const backendResponse = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: settings.provider,
+            systemPrompt: sysPrompt,
+            history: recentHistory,
+            apiKey: settings.apiKey
+          })
+        });
+
+        if (backendResponse.ok) {
+          const data = await backendResponse.json();
+          return data.reply || 'No response.';
+        }
+
+        if (!settings.apiKey) {
+          const error = await backendResponse.json().catch(() => ({}));
+          throw new Error(error.error || 'Backend AI provider unavailable');
+        }
 
         if (settings.provider === 'GEMINI') {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
@@ -929,7 +951,7 @@ Optionally append ONE tag at the end if needed:
         }
 
         // 3. Advance AI Brain (or Smart Fallback)
-        if (!settings.apiKey) {
+        if (!settings.apiKey && !apiManager.available) {
           const fallback = await wikiAndWebSearch(text);
           const msg = `Offline mode mein hoon, par maine "${text}" ke liye web search ready kar diya hai. Full AI chat ke liye Settings mein API key daalein.`;
           addMessage(fallback.reply.includes('Google search ready') ? msg : fallback.reply, false, fallback.badge, fallback.linkUrl, fallback.linkLabel);
@@ -1088,7 +1110,9 @@ Optionally append ONE tag at the end if needed:
         document.getElementById('setAutoSpeak').checked = settings.autoSpeak;
         document.getElementById('setPinInput').value = savedPin || '';
         headerTitle.textContent = `${settings.assistantName.toUpperCase()} AI`;
-        modeBadge.textContent = settings.apiKey ? (settings.provider === 'GEMINI' ? 'Gemini AI' : 'OpenAI') : 'Offline';
+        modeBadge.textContent = (settings.apiKey || apiManager.available)
+          ? (settings.provider === 'GEMINI' ? 'Gemini AI' : 'OpenAI')
+          : 'Offline';
         if (state === 'IDLE') setOrbState('IDLE');
       }
 
@@ -1173,6 +1197,30 @@ Optionally append ONE tag at the end if needed:
         showToast('Settings save ho gayi!');
       });
 
+      async function refreshApiManager() {
+        const statusEl = document.getElementById('apiManagerStatus');
+        try {
+          const response = await fetch('/api/providers');
+          if (!response.ok) throw new Error('API Manager unavailable');
+          apiManager = await response.json();
+          apiManager.available = Boolean(apiManager.defaultProvider);
+          const configured = Object.entries(apiManager.providers)
+            .filter(([, enabled]) => enabled)
+            .map(([name]) => name);
+          statusEl.textContent = configured.length
+            ? `API Manager: ${configured.join(' + ')} configured on server`
+            : 'API Manager: no server provider configured';
+          statusEl.className = configured.length
+            ? 'mt-2 text-[11px] text-emerald-300'
+            : 'mt-2 text-[11px] text-amber-300';
+        } catch (error) {
+          apiManager.available = false;
+          statusEl.textContent = 'API Manager: local/static mode';
+          statusEl.className = 'mt-2 text-[11px] text-slate-400';
+        }
+        syncSettingsUI();
+      }
+
       document.getElementById('clearChatBtn').addEventListener('click', () => {
         chatHistory = [];
         chatFeed.innerHTML = '';
@@ -1221,6 +1269,7 @@ Optionally append ONE tag at the end if needed:
       syncSettingsUI();
       renderContacts();
       renderRoutines();
+      refreshApiManager();
       addMessage(
         `Namaste ${settings.userName}! Main ${settings.assistantName} hoon — aapki friendly personal AI, Smart Calling, Internet Search aur Security Assistant ke saath. Boliye aaj kya madad karun?`,
         false,
