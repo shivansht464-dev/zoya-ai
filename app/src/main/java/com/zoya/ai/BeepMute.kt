@@ -13,14 +13,15 @@ import android.util.Log
  * startListening() and restore them as soon as the mic is ready.
  *
  * Music is muted only when nothing is playing, so a song or Zoya's own
- * voice is never cut. Every mute is undone (ready callback, error, a 1.5 s
- * safety timer, or the service stopping), so volume can never stay off.
+ * voice is never cut. Every mute is undone (results, error, Zoya starting to
+ * talk, a 12 s safety timer, or the service stopping), so volume can never stay off.
  */
 object BeepMute {
     private const val TAG = "ZoyaBeepMute"
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val muted = mutableSetOf<Int>()
     private val restoreRunnable = Runnable { unmute(null) }
+    private const val SAFETY_MS = 12_000L
 
     /** Streams the recognizer beep can play on (depends on phone/Google app version). */
     internal fun streamsToMute(musicPlaying: Boolean): List<Int> {
@@ -33,7 +34,14 @@ object BeepMute {
     @Synchronized
     fun muteForMicStart(ctx: Context) {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        for (st in streamsToMute(am.isMusicActive)) {
+        appCtx = ctx.applicationContext
+        val playing = am.isMusicActive
+        // A song/video started while music was held muted: give its sound back.
+        if (playing && AudioManager.STREAM_MUSIC in muted) {
+            try { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) } catch (_: Exception) { }
+            muted.remove(AudioManager.STREAM_MUSIC)
+        }
+        for (st in streamsToMute(playing)) {
             if (st in muted) continue
             try {
                 am.adjustStreamVolume(st, AudioManager.ADJUST_MUTE, 0)
@@ -44,15 +52,19 @@ object BeepMute {
             }
         }
         main.removeCallbacks(restoreRunnable)
-        main.postDelayed(restoreRunnable, 1500)
+        // Held for the whole listening session so the "tong" end beep is
+        // swallowed too; this is only the safety cap.
+        main.postDelayed(restoreRunnable, SAFETY_MS)
     }
 
     /** Call from onReadyForSpeech / onError / onDestroy. Safe to call many times. */
     @Synchronized
     fun unmute(ctx: Context?, delayMs: Long = 0) {
-        if (delayMs > 0 && ctx != null) {
-            val app = ctx.applicationContext
-            main.postDelayed({ unmute(app) }, delayMs)
+        if (ctx != null && appCtx == null) appCtx = ctx.applicationContext
+        if (delayMs > 0) {
+            // Cancelable: a new mic start right after this keeps the sound off.
+            main.removeCallbacks(restoreRunnable)
+            main.postDelayed(restoreRunnable, delayMs)
             return
         }
         main.removeCallbacks(restoreRunnable)

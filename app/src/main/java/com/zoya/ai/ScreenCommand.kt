@@ -65,7 +65,10 @@ sealed class ScreenCommand {
             "भेज दो" to "bhej do", "भेज दीजिए" to "bhej do", "भेजो" to "bhejo", "भेजें" to "bhejo", "भेजना" to "bhejo",
             "मेसेज" to "message", "मैसेज" to "message", "मसेज" to "message", "व्हाट्सऐप" to "whatsapp", "वॉट्सऐप" to "whatsapp",
             "वाट्सएप" to "whatsapp", "वॉट्सएप" to "whatsapp", "एसएमएस" to "sms", "सेंड" to "send", "प्ले" to "play",
-            "चलाओ" to "chalao", "चला दो" to "chalao", "चालू" to "chalu", "सर्च" to "search"
+            "चलाओ" to "chalao", "चला दो" to "chalao", "चालू" to "chalu", "सर्च" to "search",
+            "फर्स्ट" to "first", "फ़र्स्ट" to "first", "सेकंड" to "second", "सेकेंड" to "second", "थर्ड" to "third",
+            "लास्ट" to "last", "आखिरी" to "aakhri", "ठीक है" to "theek hai", "ठीक हैं" to "theek hai", "अच्छा" to "acha",
+            "ओके" to "ok", "हाँ" to "haan", "हां" to "haan", "जी" to "ji", "करके" to "karke"
         )
         private val devanagariWords = listOf("कि" to "ki", "के" to "ke", "में" to "mein", "मे" to "me", "लिख" to "likh", "भेज" to "bhej", "से" to "se")
 
@@ -75,6 +78,8 @@ sealed class ScreenCommand {
             for ((k, v) in devanagari) t = t.replace(Normalizer.normalize(k, Normalizer.Form.NFKC), v)
             for ((k, v) in devanagariWords) t = t.replace(Regex("(?<![\\p{L}\\p{M}])" + Regex.escape(k) + "(?![\\p{L}\\p{M}])"), v)
             t = t.replace(Regex("[।,!?.]+"), " ").replace(Regex("\\s+"), " ").trim()
+            // Fillers before the real command: "theek hai youtube open kar do", "acha zoya ...".
+            t = t.replace(Regex("^(?:(?:theek hai|thik hai|theek h|ok|okay|acha|achha|accha|haan|han|haan ji|ji|arre|are|suno)\\s+)+"), "")
             t = t.replace(Regex("^(hey |ok |hi )?zoya\\s+"), "")
                 .replace(Regex("\\s*please$"), "").replace(Regex("^please\\s*"), "").trim()
             t = t.replace(Regex("\\b(?:open karoge|open kar doge|open kardo|open kar do|open kar dijiye|open karo na|khol do|khol dijiye|khologe|khol dena)$"), "kholo")
@@ -187,6 +192,24 @@ sealed class ScreenCommand {
 
             parseCall(s)?.let { return it }
             parseAppSearch(s)?.let { return it }
+
+            // "mr indian hacker search karke play karo first video", "arijit ke gaane search karke chalao":
+            // playing means a video/song, so YouTube plays the first result.
+            Regex("^(.+?)\\s+search\\s*(?:karke|kar ke|karo aur|kar aur|kar do aur|aur)\\s+(?:play|chalao|chalu|lagao|bajao)(?:\\s+(?:karo|kar do|kardo|kar|do))?(?:\\s+(?:first|pehla|pehli|pehle|top)\\s+(?:video|wala|result|gaana|song))?$").find(s)
+                ?.takeIf { m0 -> Regex("\\splay(?:\\s|$)|\\s(?:first|pehla|pehli|pehle|top)\\s+(?:video|wala|result|gaana|song)$").containsMatchIn(m0.value) }
+                ?.let {
+                // Take the words as spoken: "हैकर" must not become "haikar".
+                val spoken = Regex("^(.+?)\\s*(?:सर्च|search)", RegexOption.IGNORE_CASE)
+                    .find(Normalizer.normalize(raw ?: "", Normalizer.Form.NFKC).trim())?.groupValues?.get(1)
+                    ?.replace(Regex("^(?:(?:ठीक है|अच्छा|ओके|हाँ|हां|ज़ोया|जोया|theek hai|ok|acha|zoya)[\\s,]+)+", RegexOption.IGNORE_CASE), "")
+                    ?.trim().orEmpty()
+                val q = spoken.ifEmpty { it.groupValues[1].trim() }
+                if (q.isNotEmpty()) return AppSearch("youtube", q, true)
+            }
+            // "pehla video chalao", "first video play karo"
+            Regex("^(\\S+)\\s+(?:video|result|gaana|song|reel)\\s+(?:chalao|chalu karo|play karo|play|lagao|bajao)$").find(s)?.let {
+                ordinals[it.groupValues[1]]?.let { n -> return ClickNth(n) }
+            }
 
             parseMessage(s, raw ?: "")?.let { return it }
 

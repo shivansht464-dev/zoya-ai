@@ -89,8 +89,15 @@ class ZoyaScreenService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
-    /** Glowing screen edge while Zoya is listening (accessibility overlay, no extra permission). */
-    fun setGlow(on: Boolean) {
+    /**
+     * The glowing screen border is turned off for good (users found the line
+     * around the whole screen distracting). The ball alone shows listening.
+     * Any old border view is still removed.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun setGlow(on: Boolean) = setGlowInternal(false)
+
+    private fun setGlowInternal(on: Boolean) {
         main.post {
             val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
             if (on && glow == null) {

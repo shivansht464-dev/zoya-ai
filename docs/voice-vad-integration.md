@@ -23,6 +23,16 @@ that can consume the captured PCM frames has been selected and integrated.
 The current `VadRecorder` reports speech boundaries; it is not a speech
 transcriber.
 
+## Integrated as a silent wake gate (3.1)
+
+`ZoyaListenService` now uses `VadRecorder` as a **gate**, never beside the
+recognizer: when no conversation is active (no tap, command or reply in the
+last 20 s), it runs `VadRecorder` alone. On `SpeechStart` it stops the
+recorder, waits 120 ms for the mic to be released, then starts
+`SpeechRecognizer` for that utterance. Only one microphone owner exists at a
+time. After 3 gate failures the service falls back to the old always-open
+recognizer loop. This removes the repeated start/end beeps during silence.
+
 ## Current production path
 
 `ZoyaListenService -> SpeechRecognizer -> RecognitionListener -> transcript

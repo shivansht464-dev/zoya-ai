@@ -108,4 +108,16 @@ class ScreenCommandTest {
         assertEquals(ScreenCommand.SendMessage("rahul", "main aa raha hoon"), p("Rahul ko message bhejo ki main aa raha hoon"))
         assertEquals(ScreenCommand.SendMessage("rahul", "kal milte hain"), p("whatsapp par rahul ko message karo ki kal milte hain"))
     }
+
+    // Exact lines from a phone test video (Hindi recognizer output).
+    @Test fun phoneVideoCommands() {
+        assertEquals(ScreenCommand.ClickNth(1), p("फर्स्ट चैट ओपन करो"))
+        assertEquals(ScreenCommand.OpenApp("youtube"), p("ठीक है यूट्यूब ओपन कर दो"))
+        assertEquals(ScreenCommand.OpenApp("whatsapp"), p("ok zoya whatsapp kholo"))
+        assertEquals(ScreenCommand.AppSearch("youtube", "मिस्टर इंडियन हैकर", true), p("मिस्टर इंडियन हैकर सर्च करके प्ले करो फर्स्ट वीडियो"))
+        assertEquals(ScreenCommand.AppSearch("youtube", "Mr Indian Hacker", true), p("Mr Indian Hacker search karke play karo first video"))
+        assertEquals(ScreenCommand.ClickNth(1), p("पहला वीडियो चलाओ"))
+        assertEquals(ScreenCommand.Call("rahul", false), p("acha rahul ko call karo"))
+        assertNull(p("theek hai"))
+    }
 }

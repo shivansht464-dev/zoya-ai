@@ -8,6 +8,16 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 3.1 (23) — No more "train" beeps, no screen border, Zoya talks back
+
+- The "ting... tong" mic beep no longer repeats every few seconds. When nobody is talking, Zoya now waits on a silent voice gate (the VAD from `VadRecorder`/`EnergyVad`) and opens Google's recognizer only when someone speaks. Within 20 s of a tap, command or reply the mic stays fully open, as before, so nothing gets cut off.
+- Sound stays muted for the whole recognizer session, so the end beep is swallowed too (not just the start beep). Zoya's own voice and any playing song or video are never muted.
+- "Zoya" clipped by the voice gate ("या व्हाट्सएप खोलो") still counts as the wake word.
+- The cyan border around the whole screen while listening is removed.
+- Commands from the phone test now work: "फर्स्ट चैट ओपन करो" (Devanagari first/second/last), "ठीक है यूट्यूब ओपन कर दो" (fillers like theek hai / acha / ok are skipped), "मिस्टर इंडियन हैकर सर्च करके प्ले करो फर्स्ट वीडियो" (plays the first YouTube result, words kept exactly as spoken), "पहला वीडियो चलाओ".
+- Zoya answers actions out loud with short, varied lines ("Lo, WhatsApp khol diya", "Abhi lagati hoon", "Sorry yaar, ye nahi mila") instead of staying silent.
+- More human talk: no more "Boliye aaj kya madad karun?" endings, follow-up questions only sometimes, everyday words, no repeated greetings. New greeting: "Arre <name>, aa gaye! Bolo, kya chal raha hai aaj?"
+
 ## 2.8 (20) — Floating ball answers fast, reads the screen, double tap = off
 
 - In other apps, questions from the ball (or "Zoya ...") are answered directly with a short, low-thinking AI call and spoken in Zoya's voice right there. Before, they went to Zoya's chat page, which Android pauses in the background, so answers came late or never.

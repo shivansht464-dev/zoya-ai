@@ -91,6 +91,24 @@ class ZoyaListenService : Service() {
             return recent && heard.isNotEmpty() && heard.all { isEcho(it, lastSpoken) }
         }
 
+        /** Last command / tap / reply: for a short while the mic stays fully open (fast, nothing cut off). */
+        @Volatile var activeAt = 0L
+        /** After this much quiet, the mic waits silently (no beep) for a voice before opening. */
+        const val ACTIVE_WINDOW_MS = 20_000L
+
+        /** Pure; unit tested. True when the always-open mic loop should run (a live conversation). */
+        fun conversationActive(now: Long, followUpUntil: Long, conversationAt: Long, activeAt: Long, awaitingReplyUntil: Long): Boolean =
+            followUpUntil > now || awaitingReplyUntil > now ||
+                now - conversationAt < ACTIVE_WINDOW_MS || now - activeAt < ACTIVE_WINDOW_MS
+
+        /**
+         * The silent voice gate opens the mic a moment after the user starts
+         * talking, so "Zoya" often arrives clipped ("या", "ओया", "oya").
+         * Pure; unit tested.
+         */
+        fun restoreClippedWake(text: String): String =
+            Regex("^\\s*(?:ओया|ोया|या|oya|ya)(?=[\\s,।])[\\s,।]*", RegexOption.IGNORE_CASE).replace(text, "zoya ")
+
         /** The running listener, so the ball can restart a fresh listen at once. */
         @Volatile var instance: ZoyaListenService? = null
 
@@ -163,7 +181,10 @@ class ZoyaListenService : Service() {
     fun pauseMic() = main.post {
         main.removeCallbacks(listenRunnable)
         main.removeCallbacks(watchdog)
+        stopVad()
         try { recognizer?.cancel() } catch (_: Exception) { }
+        // Zoya's own voice plays on the media sound: never keep it muted.
+        BeepMute.unmute(this)
         if (ZoyaMood.state != ZoyaMood.State.SPEAKING) ZoyaMood.idle()
     }
 
@@ -175,6 +196,7 @@ class ZoyaListenService : Service() {
         if (stopped) return@post
         conversationAt = System.currentTimeMillis()
         awaitingReplyUntil = 0
+        stopVad()
         try { recognizer?.cancel() } catch (_: Exception) { }
         main.removeCallbacks(listenRunnable)
         main.post(listenRunnable)
@@ -229,7 +251,17 @@ class ZoyaListenService : Service() {
         val wait = muteUntil - now
         if (wait > 0) { restart(minOf(wait, 2000L) + 100); return }
         // During a phone call the mic belongs to the call; check again shortly.
-        if (inPhoneCall()) { recreateRecognizer(); restart(2500); return }
+        if (inPhoneCall()) { stopVad(); recreateRecognizer(); restart(2500); return }
+        // Quiet time: don't restart Google's recognizer every few seconds
+        // (each restart played the "ting... tong" beep, like a train signal).
+        // A silent voice gate (VadRecorder) waits and opens the mic only when
+        // someone actually speaks.
+        if (!vadTrigger && vadFailures < 3 &&
+            !conversationActive(now, followUpUntil, conversationAt, activeAt, awaitingReplyUntil)) {
+            startVadGate(); return
+        }
+        vadSession = vadTrigger
+        vadTrigger = false
         try {
             if (recognizer == null) {
                 if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -257,6 +289,54 @@ class ZoyaListenService : Service() {
         }
     }
 
+    private var vad: VadRecorder? = null
+    private var vadFailures = 0
+    /** The next listen() was asked for by the voice gate (someone started talking). */
+    private var vadTrigger = false
+    /** The current recognizer session was opened by the voice gate. */
+    private var vadSession = false
+
+    private fun startVadGate() {
+        if (vad != null) return
+        // Only one microphone owner at a time: the recognizer is idle here.
+        BeepMute.unmute(this)
+        if (ZoyaMood.state != ZoyaMood.State.SPEAKING) ZoyaMood.idle()
+        val r = VadRecorder()
+        vad = r
+        val ok = try {
+            r.start(
+                onSpeechStart = {
+                    if (vad === r && !stopped) {
+                        stopVad()
+                        if (!zoyaTalking) {
+                            vadTrigger = true
+                            // Let AudioRecord release the mic before the recognizer takes it.
+                            main.removeCallbacks(listenRunnable)
+                            main.postDelayed(listenRunnable, 120)
+                        } else restart(500)
+                    }
+                },
+                onSpeechEnd = { },
+                onError = { msg ->
+                    if (vad === r) {
+                        vad = null
+                        vadFailures++
+                        Log.w(TAG, "voice gate failed ($vadFailures): $msg")
+                        restart(600)
+                    }
+                }
+            )
+        } catch (e: Exception) { Log.w(TAG, "voice gate start: ${e.message}"); false }
+        if (!ok) { vad = null; vadFailures++; restart(600) }
+        else vadFailures = 0
+    }
+
+    private fun stopVad() {
+        val r = vad ?: return
+        vad = null
+        try { r.stop() } catch (_: Exception) { }
+    }
+
     private fun restart(delayMs: Long) {
         if (stopped) return
         main.removeCallbacks(listenRunnable)
@@ -265,8 +345,7 @@ class ZoyaListenService : Service() {
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
-            // The start beep has been swallowed; bring the sound back.
-            BeepMute.unmute(this@ZoyaListenService, 350)
+            // Sound stays muted until the session ends, so the end beep is swallowed too.
             // Quiet "Zoya" wake-word listening keeps the ball calm; it shows
             // listening only right after a tap or while talking with Zoya.
             if (followUpUntil > System.currentTimeMillis()) ZoyaMood.listening(false) else ZoyaMood.idle()
@@ -284,7 +363,7 @@ class ZoyaListenService : Service() {
         override fun onEvent(eventType: Int, params: Bundle?) { }
 
         override fun onError(error: Int) {
-            BeepMute.unmute(this@ZoyaListenService)
+            BeepMute.unmute(this@ZoyaListenService, 450)
             gotCallback = true
             main.removeCallbacks(watchdog)
             if (stopped) return
@@ -306,11 +385,13 @@ class ZoyaListenService : Service() {
         }
 
         override fun onResults(results: Bundle?) {
-            BeepMute.unmute(this@ZoyaListenService)
+            BeepMute.unmute(this@ZoyaListenService, 450)
             gotCallback = true
             main.removeCallbacks(watchdog)
             if (stopped) return
-            val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+            val rawTexts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+            val texts = if (vadSession) rawTexts.map { restoreClippedWake(it) } else rawTexts
+            if (texts.any { it.isNotBlank() }) activeAt = System.currentTimeMillis()
             // Zoya's own voice from the speaker: ignore it (this caused endless talking to herself).
             if (zoyaTalking || echoOfZoya(texts)) { Log.i(TAG, "ignored echo $texts"); restart(400); return }
             lastHeard = texts.firstOrNull().orEmpty().replace(wakeWord, " ").trim()
@@ -356,7 +437,10 @@ class ZoyaListenService : Service() {
                 val targets = listOf(cmd.target) + texts.mapNotNull { (ScreenCommand.parse(it) as? ScreenCommand.Click)?.target }
                 val svc = ZoyaScreenService.instance
                 if (svc == null) toast("Settings > Accessibility mein Zoya Screen Control ON karein")
-                else svc.clickAny(targets.distinct()) { ok, msg -> if (!ok) toast(msg) else Log.i(TAG, msg) }
+                else svc.clickAny(targets.distinct()) { ok, msg ->
+                    if (!ok) { toast(msg); ZoyaQuickReply.ack(this@ZoyaListenService, "fail") }
+                    else { Log.i(TAG, msg); ZoyaQuickReply.ack(this@ZoyaListenService, "click") }
+                }
             } else if (cmd != null) handle(cmd)
             else {
                 val woken = texts.firstOrNull { wakeWord.containsMatchIn(it) }
@@ -420,14 +504,21 @@ class ZoyaListenService : Service() {
                 else { toast("Zoya ne sunna band kiya"); setUserStopped(this, true); stopSelf() }
             }
             is ScreenCommand.OpenApp -> {
-                if (AppLauncher.open(this, cmd.name)) { toast("${cmd.name} khol rahi hoon"); return }
+                if (AppLauncher.open(this, cmd.name)) { toast("${cmd.name} khol rahi hoon"); ZoyaQuickReply.ack(this, "open", cmd.name); return }
                 // Not an app: maybe a name/button on screen ("Rahul kholo", "Downloads kholo").
                 val svc = ZoyaScreenService.instance
                 if (svc == null) { toast("${cmd.name} app nahi mila"); return }
-                svc.clickAny(listOf(cmd.name)) { ok, _ -> if (!ok) toast("\"${cmd.name}\" na app mila, na screen par") }
+                svc.clickAny(listOf(cmd.name)) { ok, _ ->
+                    if (!ok) { toast("\"${cmd.name}\" na app mila, na screen par"); ZoyaQuickReply.ack(this, "fail") }
+                    else ZoyaQuickReply.ack(this, "click")
+                }
             }
             is ScreenCommand.Call -> PhoneActions.call(this, cmd.contact, cmd.video) { toast(it) }
-            is ScreenCommand.AppSearch -> PhoneActions.search(this, cmd.app, cmd.query, cmd.play) { toast(it) }
+            is ScreenCommand.AppSearch -> {
+                // Speak first, then the video/song starts (she never talks over it).
+                if (cmd.play) ZoyaQuickReply.ack(this, "play")
+                PhoneActions.search(this, cmd.app, cmd.query, cmd.play) { toast(it) }
+            }
             is ScreenCommand.SendMessage, is ScreenCommand.SearchOpen, is ScreenCommand.OpenIn -> {
                 val svc = ZoyaScreenService.instance
                 if (svc == null) { toast("Settings > Accessibility mein Zoya Screen Control ON karein"); return }
@@ -436,7 +527,13 @@ class ZoyaListenService : Service() {
             else -> {
                 val svc = ZoyaScreenService.instance
                 if (svc == null) { toast("Settings > Accessibility mein Zoya Screen Control ON karein"); return }
-                svc.execute(cmd) { ok, msg -> if (!ok) toast(msg) else Log.i(TAG, msg) }
+                svc.execute(cmd) { ok, msg ->
+                    if (!ok) { toast(msg); if (cmd is ScreenCommand.ClickNth) ZoyaQuickReply.ack(this, "fail") }
+                    else {
+                        Log.i(TAG, msg)
+                        if (cmd is ScreenCommand.ClickNth) ZoyaQuickReply.ack(this, "click")
+                    }
+                }
             }
         }
     }
@@ -449,6 +546,7 @@ class ZoyaListenService : Service() {
         if (instance === this) instance = null
         main.removeCallbacks(listenRunnable)
         main.removeCallbacks(watchdog)
+        stopVad()
         BeepMute.unmute(this)
         recreateRecognizer()
         ZoyaScreenService.instance?.setGlow(false)

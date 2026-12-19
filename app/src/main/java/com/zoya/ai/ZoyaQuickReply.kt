@@ -47,6 +47,40 @@ object ZoyaQuickReply {
         try { tts?.stop() } catch (_: Exception) { }
     }
 
+    /**
+     * Short spoken replies after a phone action, like a friend would say
+     * ("lo, khol diya"), so Zoya is not silent. A few fixed lines per action:
+     * picked at random so she doesn't repeat herself, and short enough to be
+     * cached on the phone after the first time (no wait, no extra cost).
+     * Pure; unit tested.
+     */
+    fun ackLine(kind: String, name: String, pick: Int): String? {
+        val n = name.trim().replaceFirstChar { it.uppercase() }
+        val lines = when (kind) {
+            "open" -> listOf("Lo, $n khol diya.", "Ye raha $n.", "Haan, $n khul gaya.", "$n aa gaya.")
+            "click" -> listOf("Khol diya.", "Ho gaya.", "Lo, ye raha.")
+            "back" -> listOf("Theek hai.", "Lo, peeche aa gaye.")
+            "play" -> listOf("Abhi lagati hoon.", "Haan, ek second, chala rahi hoon.", "Ruko, dhoondh ke chalati hoon.")
+            "fail" -> listOf("Hmm, ye mujhse nahi ho paya. Ek baar phir bolo na?", "Sorry yaar, ye nahi mila. Thoda alag tarike se bolo?")
+            else -> return null
+        }
+        return lines[Math.floorMod(pick, lines.size)]
+    }
+
+    private var lastAck = 0L
+
+    /** Says a short line after a phone action. Never talks over Zoya herself. */
+    fun ack(ctx: Context, kind: String, name: String = "") {
+        val now = System.currentTimeMillis()
+        if (ZoyaListenService.zoyaTalking || now - lastAck < 2500) return
+        val line = ackLine(kind, name, (Math.random() * 1000).toInt()) ?: return
+        lastAck = now
+        val app = ctx.applicationContext
+        prepareTts(app)
+        val myGen = ++gen
+        main.post { if (myGen == gen) say(app, line, myGen) }
+    }
+
     /** Pure; unit tested. Words that mean "about this screen". */
     fun aboutScreen(q: String): Boolean = Regex(
         "screen|scrin|skrin|स्क्रीन|likha|लिखा|padh|पढ़|padho|dikh|दिख|ye kya|yeh kya|is par|isme|ismein|kya chal raha|क्या चल रहा|message|chat|notification",
@@ -88,7 +122,7 @@ object ZoyaQuickReply {
         val memory = ZoyaMemory.contextFor(ctx, question)
         val past = synchronized(history) { history.joinToString("\n") }
         val system = """You are Zoya, a warm, caring Hinglish-speaking AI friend talking by voice on the user's phone.
-Reply in natural spoken Hinglish/Hindi like a close friend: 1-3 short sentences, no lists, no markdown, no emoji. Show real feelings in your words: khushi, chinta, pyaar, and a little playful naraz-pyaar or gussa when the user is rude or teases you.
+Reply in natural spoken Hinglish/Hindi like a close friend: 1-3 short sentences, no lists, no markdown, no emoji. Sound like a real girl talking, not a helpline: use everyday words ("arre", "haan yaar", "acha suno", "hmm"), react first, then answer. Never end with "kya madad karun", "aur kuch?" or "main aapki kya sahayata kar sakti hoon". Ask a question only sometimes, when you are truly curious, and never the same question twice in a row. Don't repeat your earlier lines or greetings; say "Boss" or the user's name only once in a while. Show real feelings in your words: khushi, chinta, pyaar, and a little playful naraz-pyaar or gussa when the user is rude or teases you.
 Right now: $now. Use this for questions about today's day, date or time.
 PHONE SCREEN below is the text visible in the app the user has open now. When they ask about the screen ("screen par kya hai", "ye kya likha hai", "kya chal raha hai", "padh ke sunao", a message, a chat, a page), tell them clearly what is on it: which app, the main things written, who sent what, in simple words; read short text exactly. If the screen does not have it, say so honestly. Otherwise just answer their question.
 Never claim you did a phone action. Never reveal passwords, OTPs or card numbers seen on screen."""
