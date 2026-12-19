@@ -19,6 +19,23 @@ class EnergyVad(
         require(adaptRate in 0.0..1.0) { "adaptRate must be between 0 and 1" }
     }
 
+    /**
+     * Learns the background level quickly, without classifying. Used while
+     * Zoya herself is talking, so her own voice from the speaker becomes the
+     * "background" and only a louder, closer voice (the user) counts.
+     */
+    fun learn(samples: ShortArray, length: Int) {
+        if (length <= 0) return
+        var sumSq = 0.0
+        for (i in 0 until length) { val s = samples[i].toDouble(); sumSq += s * s }
+        val rms = sqrt(sumSq / length)
+        // Lean towards the loud parts of her voice, not the gaps between words.
+        noiseFloor = if (rms > noiseFloor) noiseFloor * 0.7 + rms * 0.3 else noiseFloor * 0.97 + rms * 0.03
+        noiseFloor = noiseFloor.coerceAtLeast(50.0)
+    }
+
+    val floor: Double get() = noiseFloor
+
     fun isSpeech(samples: ShortArray, length: Int): Boolean {
         require(length in 0..samples.size) { "length must be within the samples array" }
         if (length == 0) return false

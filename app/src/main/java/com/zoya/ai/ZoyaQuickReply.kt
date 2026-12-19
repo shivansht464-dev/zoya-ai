@@ -40,9 +40,34 @@ object ZoyaQuickReply {
 
     fun canAnswer(ctx: Context): Boolean = PhoneAgentConfig.load(ctx).apiKey.isNotBlank()
 
+    /** Plays the short "hmm" while the real answer is on its way. */
+    private var fillerVoice: KhushiVoice? = null
+    private var lastFiller = -1
+
+    /**
+     * A real person reacts within a second ("hmm", "acha") before answering.
+     * Short fixed lines, so after the first time they are cached on the phone
+     * and play instantly. Pure; unit tested.
+     */
+    fun fillerLine(pick: Int): String {
+        val lines = listOf("Hmm...", "Acha...", "Haan...", "Hmm, ek sec...", "Acha, sochti hoon...", "Arre haan...")
+        return lines[Math.floorMod(pick, lines.size)]
+    }
+
+    private fun playFiller(ctx: Context, myGen: Long) = main.post {
+        if (myGen != gen || ZoyaListenService.zoyaTalking) return@post
+        var pick = (Math.random() * 6).toInt()
+        if (pick == lastFiller) pick++
+        lastFiller = pick
+        val v = fillerVoice ?: KhushiVoice(ctx).also { fillerVoice = it }
+        // No mood/mic callbacks: the mic is already closed while the answer is awaited.
+        try { v.speak(fillerLine(pick), onStart = { }, onDone = { }, onFail = { }) } catch (_: Exception) { }
+    }
+
     /** Stop the current reply (ball tap while Zoya talks). */
     fun stop() {
         gen++
+        try { fillerVoice?.stop() } catch (_: Exception) { }
         try { voice?.stop() } catch (_: Exception) { }
         try { tts?.stop() } catch (_: Exception) { }
     }
@@ -91,6 +116,7 @@ object ZoyaQuickReply {
         val app = ctx.applicationContext
         val myGen = ++gen
         prepareTts(app)
+        playFiller(app, myGen)
         worker.submit {
             val reply = try {
                 answer(app, question, screen)
@@ -199,6 +225,7 @@ Never claim you did a phone action. Never reveal passwords, OTPs or card numbers
 
     // ----- speaking (Zoya's natural voice, Android voice as backup) -----
     private fun say(ctx: Context, text: String, myGen: Long) {
+        try { fillerVoice?.stop() } catch (_: Exception) { }
         ZoyaMood.speaking(text) // closes the mic so she never hears herself
         Toast.makeText(ctx, "Zoya: $text", Toast.LENGTH_LONG).show()
         val v = voice ?: KhushiVoice(ctx).also { voice = it }

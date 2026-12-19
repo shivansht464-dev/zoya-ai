@@ -19,7 +19,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class VadRecorder(
     private val sampleRate: Int = 16_000,
-    private val config: VadConfig = VadConfig(frameMs = 30)
+    private val config: VadConfig = VadConfig(frameMs = 30),
+    /** How much louder than the background a voice must be. */
+    private val multiplier: Double = 3.0,
+    /** First part of the session only learns the background (e.g. Zoya's own voice). */
+    private val calibrateMs: Int = 0,
+    /** Use the phone's echo canceller / noise suppressor when it has one. */
+    private val echoCancel: Boolean = false
 ) {
     companion object {
         private const val TAG = "ZoyaVadRecorder"
@@ -32,6 +38,8 @@ class VadRecorder(
 
     @Volatile
     private var recorder: AudioRecord? = null
+    private var aec: android.media.audiofx.AcousticEchoCanceler? = null
+    private var ns: android.media.audiofx.NoiseSuppressor? = null
 
     init {
         require(sampleRate > 0) { "sampleRate must be positive" }
@@ -108,7 +116,14 @@ class VadRecorder(
             }
 
             recorder = activeRecorder
-            val energyVad = EnergyVad()
+            if (echoCancel) {
+                val sid = activeRecorder.audioSessionId
+                try { if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) aec = android.media.audiofx.AcousticEchoCanceler.create(sid)?.also { it.enabled = true } } catch (_: Exception) { }
+                try { if (android.media.audiofx.NoiseSuppressor.isAvailable()) ns = android.media.audiofx.NoiseSuppressor.create(sid)?.also { it.enabled = true } } catch (_: Exception) { }
+            }
+            val energyVad = EnergyVad(multiplier = multiplier)
+            val calibrateFrames = calibrateMs / config.frameMs
+            var frames = 0
             val stateMachine = VadStateMachine(config) { event ->
                 mainHandler.post {
                     when (event) {
@@ -135,7 +150,8 @@ class VadRecorder(
                     read > 0 -> {
                         frameOffset += read
                         if (frameOffset == frameSamples) {
-                            stateMachine.process(energyVad.isSpeech(frame, frameSamples))
+                            if (frames < calibrateFrames) { frames++; energyVad.learn(frame, frameSamples) }
+                            else stateMachine.process(energyVad.isSpeech(frame, frameSamples))
                             frameOffset = 0
                         }
                     }
@@ -157,6 +173,9 @@ class VadRecorder(
         } finally {
             running.set(false)
             recorder = null
+            try { aec?.release() } catch (_: Exception) { }
+            try { ns?.release() } catch (_: Exception) { }
+            aec = null; ns = null
             executor.shutdown()
             try {
                 activeRecorder?.let {

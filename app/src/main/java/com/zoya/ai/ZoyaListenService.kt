@@ -62,11 +62,13 @@ class ZoyaListenService : Service() {
             awaitingReplyUntil = 0
             lastSpoken = text
             instance?.pauseMic()
+            instance?.startBargeInSoon()
         }
 
         fun onSpeechEnd() {
             if (!zoyaTalking) return
             zoyaTalking = false
+            instance?.stopBargeIn()
             val now = System.currentTimeMillis()
             lastSpokenEndedAt = now
             muteUntil = maxOf(muteUntil.coerceAtMost(now + 900), now + 700)
@@ -331,6 +333,71 @@ class ZoyaListenService : Service() {
         else vadFailures = 0
     }
 
+    // ---- Interrupting Zoya by talking over her (barge-in) ----
+    private var bargeVad: VadRecorder? = null
+    /** When the user last cut Zoya off by talking. */
+    private var bargedAt = 0L
+    /** Cut-offs where nobody was really talking (her own echo): after 2 it is turned off. */
+    private var falseBarges = 0
+    private val bargeRunnable = Runnable { startBargeIn() }
+
+    fun startBargeInSoon() = main.post {
+        main.removeCallbacks(bargeRunnable)
+        // Give her voice a moment to start so the gate can learn how loud it is.
+        main.postDelayed(bargeRunnable, 400)
+    }
+
+    private fun startBargeIn() {
+        if (stopped || !zoyaTalking || bargeVad != null || falseBarges >= 2 || inPhoneCall()) return
+        stopVad()
+        val r = VadRecorder(
+            config = VadConfig(frameMs = 30, minSpeechMs = 360, hangoverMs = 300),
+            multiplier = 2.6, calibrateMs = 900, echoCancel = true
+        )
+        bargeVad = r
+        val ok = try {
+            r.start(
+                onSpeechStart = {
+                    if (bargeVad === r && zoyaTalking && !stopped) {
+                        Log.i(TAG, "barge-in: user talked over Zoya")
+                        stopBargeIn()
+                        bargedAt = System.currentTimeMillis()
+                        ZoyaQuickReply.stop()
+                        MainActivity.stopSpeakingFromOutside()
+                        ZoyaMood.doneSpeaking()
+                        // Listen to what the user is saying right now, no "Zoya" needed.
+                        val now = System.currentTimeMillis()
+                        muteUntil = 0
+                        conversationAt = now
+                        followUpUntil = now + 12_000
+                        main.removeCallbacks(listenRunnable)
+                        main.postDelayed({ if (!stopped) listenNow() }, 150)
+                    }
+                },
+                onSpeechEnd = { },
+                onError = { msg -> if (bargeVad === r) { bargeVad = null; Log.w(TAG, "barge-in gate: $msg") } }
+            )
+        } catch (e: Exception) { Log.w(TAG, "barge-in start: ${e.message}"); false }
+        if (!ok) bargeVad = null
+    }
+
+    fun stopBargeIn() {
+        main.removeCallbacks(bargeRunnable)
+        val r = bargeVad ?: return
+        bargeVad = null
+        try { r.stop() } catch (_: Exception) { }
+    }
+
+    /** After a cut-off, nothing real was heard: it was probably her own voice. */
+    private fun noteBargeResult(realSpeech: Boolean) {
+        if (bargedAt == 0L || System.currentTimeMillis() - bargedAt > 10_000) { bargedAt = 0; return }
+        bargedAt = 0
+        if (!realSpeech) {
+            falseBarges++
+            Log.i(TAG, "false barge-in ($falseBarges)")
+        } else falseBarges = 0
+    }
+
     private fun stopVad() {
         val r = vad ?: return
         vad = null
@@ -367,6 +434,7 @@ class ZoyaListenService : Service() {
             gotCallback = true
             main.removeCallbacks(watchdog)
             if (stopped) return
+            noteBargeResult(false)
             // No match / silence / timeout are normal: listen again.
             failures = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 0 else failures + 1
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
@@ -393,7 +461,8 @@ class ZoyaListenService : Service() {
             val texts = if (vadSession) rawTexts.map { restoreClippedWake(it) } else rawTexts
             if (texts.any { it.isNotBlank() }) activeAt = System.currentTimeMillis()
             // Zoya's own voice from the speaker: ignore it (this caused endless talking to herself).
-            if (zoyaTalking || echoOfZoya(texts)) { Log.i(TAG, "ignored echo $texts"); restart(400); return }
+            if (zoyaTalking || echoOfZoya(texts)) { noteBargeResult(false); Log.i(TAG, "ignored echo $texts"); restart(400); return }
+            noteBargeResult(texts.any { it.isNotBlank() })
             lastHeard = texts.firstOrNull().orEmpty().replace(wakeWord, " ").trim()
             failures = 0
             val first = texts.firstOrNull().orEmpty()
@@ -547,6 +616,7 @@ class ZoyaListenService : Service() {
         main.removeCallbacks(listenRunnable)
         main.removeCallbacks(watchdog)
         stopVad()
+        stopBargeIn()
         BeepMute.unmute(this)
         recreateRecognizer()
         ZoyaScreenService.instance?.setGlow(false)

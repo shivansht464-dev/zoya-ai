@@ -8,6 +8,12 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 3.2 (24) — Zoya reacts at once and you can talk over her
+
+- Quick reaction: right after a question Zoya says a short "Hmm...", "Acha...", "Haan, ek sec..." (varied, cached on the phone so it plays at once) while the real answer is on its way, instead of 5-7 s of silence. The answer cuts the filler off as soon as it is ready.
+- Interrupt her by talking: while Zoya speaks, a quiet voice gate (with the phone's echo canceller) listens. It first learns how loud her own voice is from the speaker, then a clearly louder, closer voice (you) stops her and the mic opens straight away for what you are saying, no "Zoya" needed.
+- Safety: if a cut-off turns out to be only her own echo (nothing real heard) twice, interrupting is turned off until the listener restarts, so she can't keep stopping herself.
+
 ## 3.1 (23) — No more "train" beeps, no screen border, Zoya talks back
 
 - The "ting... tong" mic beep no longer repeats every few seconds. When nobody is talking, Zoya now waits on a silent voice gate (the VAD from `VadRecorder`/`EnergyVad`) and opens Google's recognizer only when someone speaks. Within 20 s of a tap, command or reply the mic stays fully open, as before, so nothing gets cut off.

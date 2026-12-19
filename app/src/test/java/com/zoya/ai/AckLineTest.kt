@@ -16,4 +16,10 @@ class AckLineTest {
             assertTrue(l.length <= 80 && !l.contains("madad"))
         }
     }
+
+    @Test fun fillersAreShortAndVaried() {
+        val all = (0..5).map { ZoyaQuickReply.fillerLine(it) }.toSet()
+        assertEquals(6, all.size)
+        assertTrue(all.all { it.length <= 22 })
+    }
 }
