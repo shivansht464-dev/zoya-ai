@@ -229,8 +229,88 @@ class KhushiVoice(private val context: Context) {
         if (hasToken() && System.currentTimeMillis() > khushiPausedUntil) {
             fetchKhushi(text, voice)?.let { return it }
         }
+        // Same Khushi voice (Leda) straight from Google with the user's own
+        // Gemini key, when the Khushi server can't answer (e.g. its voice
+        // credits ran out). Only then the different Swara voice.
+        if (System.currentTimeMillis() > geminiPausedUntil) {
+            fetchGeminiVoice(text, voice)?.let { return it }
+        }
         return fetchEdge(text)
     }
+
+    @Volatile private var geminiPausedUntil = 0L
+    @Volatile private var geminiModel: String? = null
+
+    /** Gemini text-to-speech with the key saved in Zoya Settings: same voice and delivery as the Khushi server. */
+    private fun fetchGeminiVoice(text: String, voice: String): ByteArray? {
+        val cf = cacheFile(voice, text)
+        try {
+            if (cf != null && cf.exists() && cf.length() > 100) { cf.setLastModified(System.currentTimeMillis()); return cf.readBytes() }
+        } catch (_: Exception) { }
+        val cfg = PhoneAgentConfig.load(context)
+        if (cfg.apiKey.isBlank() || cfg.provider.equals("OPENAI", ignoreCase = true)) return null
+        val models = listOfNotNull(geminiModel) + listOf("gemini-2.5-flash-preview-tts", "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
+        for (m in models.distinct()) {
+            try {
+                val body = JSONObject()
+                    .put("contents", org.json.JSONArray().put(JSONObject().put("parts",
+                        org.json.JSONArray().put(JSONObject().put("text", zoyaPrompt(text))))))
+                    .put("generationConfig", JSONObject()
+                        .put("responseModalities", org.json.JSONArray().put("AUDIO"))
+                        .put("speechConfig", JSONObject().put("voiceConfig", JSONObject()
+                            .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice)))))
+                val c = URL("https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent").openConnection() as HttpURLConnection
+                c.requestMethod = "POST"
+                c.connectTimeout = 8000
+                c.readTimeout = 25000
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("x-goog-api-key", cfg.apiKey)
+                c.doOutput = true
+                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = c.responseCode
+                val resp = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                c.disconnect()
+                if (code !in 200..299) {
+                    Log.e(TAG, "Gemini voice $m HTTP $code")
+                    if (code == 404 || code == 400) continue   // model name not available: next one
+                    // Quota / wrong key: use the free voice for a while.
+                    geminiPausedUntil = System.currentTimeMillis() + if (code == 429) 60_000L else 10 * 60_000L
+                    return null
+                }
+                val parts = JSONObject(resp).optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts") ?: continue
+                var pcm: ByteArray? = null
+                for (i in 0 until parts.length()) {
+                    val d = parts.optJSONObject(i)?.optJSONObject("inlineData")?.optString("data").orEmpty()
+                    if (d.isNotEmpty()) { pcm = android.util.Base64.decode(d, android.util.Base64.DEFAULT); break }
+                }
+                if (pcm == null || pcm.size < 100) continue
+                geminiModel = m
+                val wav = withWavHeader(pcm)
+                if (cf != null && text.length <= 200) { try { cf.writeBytes(wav); trimCache() } catch (_: Exception) { } }
+                return wav
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini voice failed: ${e.message}")
+                geminiPausedUntil = System.currentTimeMillis() + 60_000L
+                return null
+            }
+        }
+        geminiPausedUntil = System.currentTimeMillis() + 10 * 60_000L
+        return null
+    }
+
+    /** Same acting direction as the Khushi server, so the voice sounds the same. */
+    private fun zoyaPrompt(text: String) = listOf(
+        "Speak the line below as Zoya: a warm, caring Indian girl in her early twenties, talking softly",
+        "to someone she is close to, on a late-night phone call. Sound like a real person, not an",
+        "announcer: relaxed conversational pace, gentle smile in the voice, small natural pauses and",
+        "breaths, soft rises and falls, playful when the line is playful and tender when it is caring.",
+        "Pronounce Hindi and Hinglish words the way a native Hindi speaker from Delhi or Mumbai does,",
+        "with a natural urban Indian accent, even when they are written in Latin letters.",
+        "Say only the line itself, exactly as written:",
+        "",
+        text
+    ).joinToString("\n")
 
     private fun fetchEdge(text: String): ByteArray? {
         val v = edgeVoice()
@@ -277,7 +357,7 @@ class KhushiVoice(private val context: Context) {
             } else {
                 Log.e(TAG, "Khushi server HTTP $code")
                 // Wrong token / no credits / server down: use the free voice for a while.
-                khushiPausedUntil = System.currentTimeMillis() + if (code == 401 || code == 403 || code == 402) 30 * 60_000L else 3 * 60_000L
+                khushiPausedUntil = System.currentTimeMillis() + if (code == 401 || code == 403) 30 * 60_000L else if (code == 402) 10 * 60_000L else 3 * 60_000L
             }
             c.disconnect()
             if (out != null && cf != null && text.length <= 200) {

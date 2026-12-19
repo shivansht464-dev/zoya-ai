@@ -8,6 +8,12 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 3.3 (25) — Khushi voice stays on
+
+- Found why the voice changed: the Khushi Warm Voice server answers "Voice credits have run out" (HTTP 402), so the app switched to the different, higher Swara voice.
+- New middle step: when the Khushi server can't answer, Zoya now makes the same Khushi voice (Leda, same warm acting direction) directly with the Gemini API key saved in Zoya Settings. Swara is only used if that fails too.
+- The Khushi server is tried again after 10 minutes (was 30) once its credits are back.
+
 ## 3.2 (24) — Zoya reacts at once and you can talk over her
 
 - Quick reaction: right after a question Zoya says a short "Hmm...", "Acha...", "Haan, ek sec..." (varied, cached on the phone so it plays at once) while the real answer is on its way, instead of 5-7 s of silence. The answer cuts the filler off as soon as it is ready.
