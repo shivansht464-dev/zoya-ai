@@ -2225,10 +2225,11 @@
       }
 
       window.onZoyaAgentUpdate = function (status, message) {
-        if (status === 'step' || status === 'start') return;
+        if (status === 'step' || status === 'start' || status === 'plan') return;
         const text = String(message || '');
         try { addMessage(text, false, status === 'done' ? 'Phone Agent' : 'Phone Agent Error'); } catch (e) {}
-        try { speakText(text); } catch (e) {}
+        // In the background the floating ball already says it out loud.
+        try { if (!document.hidden) speakText(text); } catch (e) {}
       };
 
       // Voice-confirmed calls: Zoya asks "X ko call karun?" and a spoken

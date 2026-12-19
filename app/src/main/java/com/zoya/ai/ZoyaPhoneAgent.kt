@@ -228,6 +228,28 @@ Rules:
         val memory = ZoyaMemory.contextFor(ctx, goal)
         var lastScreen = ""
         var sameCount = 0
+        // ---- Brain: plan first, then act, verify, and recover from failures ----
+        var plan: List<String> = emptyList()
+        var doneWhen = ""
+        fun makePlan(note: String) {
+            val svc0 = ZoyaScreenService.instance ?: return
+            val s0 = RoutineRunner.onMain { svc0.agentSnapshot() } ?: return
+            val p = try {
+                parsePlan(callLlm(cfg, buildString {
+                    append("Goal: ").append(goal).append('\n')
+                    if (memory.isNotBlank()) append(memory)
+                    if (note.isNotEmpty()) append(note).append('\n')
+                    append("Current app: ").append(s0.appName).append('\n')
+                    append("Screen elements:\n").append(s0.text.take(3000))
+                }, PLANNER))
+            } catch (e: Exception) { Log.w(TAG, "plan failed: ${e.message}"); null } ?: return
+            plan = p.first; doneWhen = p.second
+            report(ctx, "plan", "Plan: " + plan.take(4).joinToString(" → ").take(140))
+        }
+        makePlan("")
+        var failStreak = 0
+        var recoveries = 0
+        var rejections = 0
         for (step in 1..MAX_STEPS) {
             if (stopRequested) { report(ctx, "stopped", "Theek hai, kaam rok diya."); return }
             val svc = ZoyaScreenService.instance
@@ -244,6 +266,11 @@ Rules:
             val prompt = buildString {
                 append("Goal: ").append(goal).append('\n')
                 if (memory.isNotBlank()) append(memory)
+                if (plan.isNotEmpty()) {
+                    append("Plan (follow it, adapt if the screen differs):\n")
+                    plan.forEachIndexed { i, p -> append(i + 1).append(". ").append(p).append('\n') }
+                    if (doneWhen.isNotEmpty()) append("Finished when: ").append(doneWhen).append('\n')
+                }
                 append("Step: ").append(step).append(" of ").append(MAX_STEPS).append('\n')
                 append("Previous steps:\n")
                 if (history.isEmpty()) append("(none)\n") else history.takeLast(10).forEach { append(it).append('\n') }
@@ -258,6 +285,23 @@ Rules:
             val name = act.optString("action").lowercase().trim()
             when (name) {
                 "done" -> {
+                    // Verify: check the real screen before telling the user it is done.
+                    if (rejections < 2 && cfg.apiKey.isNotBlank()) {
+                        val verdict = try {
+                            parseVerdict(callLlm(cfg, buildString {
+                                append("Goal: ").append(goal).append('\n')
+                                if (doneWhen.isNotEmpty()) append("Success check: ").append(doneWhen).append('\n')
+                                append("Current app: ").append(snap.appName).append('\n')
+                                append("Screen elements:\n").append(snap.text.take(4000))
+                            }, VERIFIER))
+                        } catch (_: Exception) { null }
+                        if (verdict != null && !verdict.first) {
+                            rejections++
+                            history.add("step $step: you said done, but the CHECK says not finished: ${verdict.second.ifBlank { "goal not visible" }}. Continue.")
+                            report(ctx, "step", "Check: abhi poora nahi hua, phir se koshish…")
+                            continue
+                        }
+                    }
                     if (learnable && trace.isNotEmpty() && trace.size <= 20) RoutineStore.saveLearned(ctx, goal, trace)
                     report(ctx, "done", act.optString("message").ifBlank { "Kaam ho gaya." })
                     return
@@ -279,6 +323,18 @@ Rules:
             val brief = JSONObject(act.toString()).apply { remove("reason") }.toString().take(160)
             history.add("step $step: $brief -> $result; screen changed: ${if (changed) "yes" else "NO"}")
             Log.i(TAG, "step $step $brief -> $result changed=$changed")
+            // Retry with a new approach after repeated failures.
+            if (!changed && name != "wait") failStreak++ else failStreak = 0
+            if (failStreak >= 3) {
+                failStreak = 0
+                recoveries++
+                if (recoveries > 3) { report(ctx, "ask", "Kai tareeke try kiye par ye kaam nahi ho raha. Ek baar aap dekh lo."); return }
+                history.add("RECOVERY: 3 steps in a row did nothing. Went back one screen. Use a completely different approach.")
+                RoutineRunner.onMain { svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
+                Thread.sleep(900)
+                report(ctx, "step", "Ye tareeka nahi chala, doosra try kar rahi hoon…")
+                makePlan("Previous attempt failed (${history.takeLast(3).joinToString(" | ").take(400)}). Make a different plan.")
+            }
             if (result.startsWith("OK")) {
                 val learned = toStep(name, act, nodeLabel)
                 if (learned == null) { if (name != "wait") learnable = false } else trace.add(learned)
@@ -348,7 +404,7 @@ Rules:
         } ?: "FAILED: action timed out"
     }
 
-    private fun parseAction(raw: String): JSONObject? {
+    internal fun parseAction(raw: String): JSONObject? {
         val s = raw.indexOf('{')
         val e = raw.lastIndexOf('}')
         if (s < 0 || e <= s) return null
@@ -356,8 +412,45 @@ Rules:
     }
 
     // ----- AI calls (same provider and key as Zoya chat) -----
-    private fun callLlm(cfg: PhoneAgentConfig.Cfg, prompt: String): String =
-        if (cfg.provider.equals("OPENAI", ignoreCase = true)) openAi(cfg, prompt) else gemini(cfg, prompt)
+    private fun callLlm(cfg: PhoneAgentConfig.Cfg, prompt: String, system: String = SYSTEM): String {
+        // Retry: a weak network or a busy server should not end the task.
+        var last: Exception? = null
+        for (attempt in 0 until 3) {
+            if (stopRequested) return ""
+            try {
+                return if (cfg.provider.equals("OPENAI", ignoreCase = true)) openAi(cfg, prompt, system) else gemini(cfg, prompt, system)
+            } catch (e: Exception) {
+                last = e
+                if (e.message.orEmpty().contains("API key")) throw e
+                Thread.sleep(1000L * (attempt + 1))
+            }
+        }
+        throw last ?: IllegalStateException("AI error")
+    }
+
+    private const val PLANNER = """You plan tasks for an Android phone agent. Given the user's goal and the current screen, reply with ONLY JSON:
+{"steps":["short step 1","short step 2",...],"done_when":"what must be visible on screen when the goal is fully achieved"}
+3 to 8 steps, each a small concrete action in English. Prefer opening apps directly and using search boxes. Never plan payments, passwords or deleting data."""
+
+    private const val VERIFIER = """You check whether a phone task is really finished. Given the goal, the success check and the CURRENT screen, reply with ONLY JSON:
+{"achieved":true|false,"missing":"what is still missing, in short English (empty when achieved)"}
+Be strict: achieved only when the screen clearly shows the goal is done."""
+
+    /** Pure; unit tested. Reads the planner's JSON. */
+    internal fun parsePlan(raw: String): Pair<List<String>, String>? {
+        val o = parseAction(raw) ?: return null
+        val arr = o.optJSONArray("steps") ?: return null
+        val steps = (0 until arr.length()).mapNotNull { arr.optString(it).trim().takeIf { s -> s.isNotEmpty() } }.take(10)
+        if (steps.isEmpty()) return null
+        return steps to o.optString("done_when").trim()
+    }
+
+    /** Pure; unit tested. Reads the verifier's JSON; null when unclear (then the agent trusts "done"). */
+    internal fun parseVerdict(raw: String): Pair<Boolean, String>? {
+        val o = parseAction(raw) ?: return null
+        if (!o.has("achieved")) return null
+        return o.optBoolean("achieved", false) to o.optString("missing").trim()
+    }
 
     /** Models that accepted the low-thinking setting (fast replies) on this key. */
     private val noThinkingConfig = mutableSetOf<String>()
@@ -369,7 +462,7 @@ Rules:
         else -> null
     }
 
-    private fun gemini(cfg: PhoneAgentConfig.Cfg, prompt: String): String {
+    private fun gemini(cfg: PhoneAgentConfig.Cfg, prompt: String, system: String): String {
         val models = listOf(cfg.model, "gemini-2.5-flash-lite", "gemini-2.5-flash").filter { it.isNotBlank() }.distinct()
         var lastErr = "Gemini error"
         for (m in models) {
@@ -379,7 +472,7 @@ Rules:
                 val gen = JSONObject().put("temperature", 0.2).put("responseMimeType", "application/json")
                 if (thinking != null) gen.put("thinkingConfig", thinking)
                 val body = JSONObject()
-                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM))))
+                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                     .put("contents", JSONArray().put(JSONObject().put("role", "user")
                         .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
                     .put("generationConfig", gen)
@@ -407,13 +500,13 @@ Rules:
         throw IllegalStateException("$lastErr (API key / model check karo)")
     }
 
-    private fun openAi(cfg: PhoneAgentConfig.Cfg, prompt: String): String {
+    private fun openAi(cfg: PhoneAgentConfig.Cfg, prompt: String, system: String): String {
         val body = JSONObject()
             .put("model", "gpt-4o-mini")
             .put("temperature", 0.2)
             .put("response_format", JSONObject().put("type", "json_object"))
             .put("messages", JSONArray()
-                .put(JSONObject().put("role", "system").put("content", SYSTEM))
+                .put(JSONObject().put("role", "system").put("content", system))
                 .put(JSONObject().put("role", "user").put("content", prompt)))
         val (code, text) = post(
             "https://api.openai.com/v1/chat/completions", body.toString(),
@@ -445,6 +538,9 @@ Rules:
 
     private fun report(ctx: Context, status: String, msg: String) {
         Log.i(TAG, "$status: $msg")
+        // Outside the Zoya screen, say the result out loud (like a person would).
+        if (status in setOf("done", "ask", "blocked", "error") && !ZoyaBall.appOnScreen)
+            ZoyaQuickReply.speak(ctx, msg.replace(Regex("\\(.*?\\)"), "").trim())
         main.post {
             Toast.makeText(ctx, "Zoya: $msg", if (status == "step") Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
             MainActivity.agentUpdate(status, msg)

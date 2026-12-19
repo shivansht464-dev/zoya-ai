@@ -8,6 +8,14 @@ download URL in the progress report. APKs are labelled device-untested
 until verified on a physical phone. Secrets/keystores are never committed.
 
 
+## 3.4 (26) — AI Agent Brain: plan, do, check, retry
+
+- Plan: before acting, the agent makes a short plan (3-8 steps) and a "finished when" check from the goal and the current screen, and follows it step by step.
+- Check: when the agent thinks it is done, a second AI look at the real screen confirms it. If something is missing it keeps going (up to 2 times) instead of saying "ho gaya" too early.
+- Retry: after 3 steps in a row that change nothing, it goes back one screen, makes a new plan and tries a different way (up to 3 times), then asks you.
+- Network or server hiccups are retried (3 tries) instead of ending the task.
+- Outside the Zoya screen the result is said out loud in Zoya's voice ("Ho gaya", or what she needs from you).
+
 ## 3.3 (25) — Khushi voice stays on
 
 - Found why the voice changed: the Khushi Warm Voice server answers "Voice credits have run out" (HTTP 402), so the app switched to the different, higher Swara voice.

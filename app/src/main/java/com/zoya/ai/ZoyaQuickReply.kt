@@ -106,6 +106,15 @@ object ZoyaQuickReply {
         main.post { if (myGen == gen) say(app, line, myGen) }
     }
 
+    /** Speaks a full line (e.g. a phone task result) in Zoya's voice. */
+    fun speak(ctx: Context, text: String) {
+        if (text.isBlank()) return
+        val app = ctx.applicationContext
+        prepareTts(app)
+        val myGen = ++gen
+        main.post { if (myGen == gen) say(app, text, myGen) }
+    }
+
     /** Pure; unit tested. Words that mean "about this screen". */
     fun aboutScreen(q: String): Boolean = Regex(
         "screen|scrin|skrin|स्क्रीन|likha|लिखा|padh|पढ़|padho|dikh|दिख|ye kya|yeh kya|is par|isme|ismein|kya chal raha|क्या चल रहा|message|chat|notification",
